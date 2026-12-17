@@ -1,0 +1,226 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controller;
+
+use App\Controller\Api\AccountActionController;
+use MonkeysLegion\Auth\DTO\AuthResult;
+use MonkeysLegion\Auth\Exception\AuthException;
+use MonkeysLegion\Auth\Guard\AuthManager;
+use MonkeysLegion\Auth\Guard\SessionGuard;
+use MonkeysLegion\Auth\Service\AuthService;
+use MonkeysLegion\Auth\Service\JwtService;
+use MonkeysLegion\Http\Message\Response;
+use MonkeysLegion\Inertia\Inertia;
+use MonkeysLegion\Router\Attributes\Route;
+use MonkeysLegion\Router\Attributes\Throttle;
+use MonkeysLegion\Session\Contracts\SessionInterface;
+use MonkeysLegion\Template\Renderer;
+use MonkeysLegion\Vite\ViteManifest;
+use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\ServerRequestInterface;
+
+final readonly class BrowserSessionController
+{
+    private const string CHALLENGE = 'starter.browser_2fa';
+
+    public function __construct(
+        private AuthService $auth,
+        private AuthManager $guards,
+        private Renderer $renderer,
+        private Inertia $inertia,
+        private ViteManifest $vite,
+        private ?AccountActionController $actions = null,
+    ) {}
+
+    #[Route('GET', '/sign-in', name: 'browser.sign-in')]
+    public function form(ServerRequestInterface $request): ResponseInterface
+    {
+        $session = $this->session($request);
+        return $session === null ? self::unavailable() : $this->view($request, $session, 'sign-in');
+    }
+
+    #[Route('POST', '/sign-in', name: 'browser.sign-in.submit')]
+    #[Throttle(max: 5, per: 60)]
+    public function login(ServerRequestInterface $request): ResponseInterface
+    {
+        $session = $this->session($request);
+        if ($session === null) {
+            return self::unavailable();
+        }
+        $body = $request->getParsedBody();
+        $email = is_array($body) ? ($body['email'] ?? null) : null;
+        $password = is_array($body) ? ($body['password'] ?? null) : null;
+        $session->forget(self::CHALLENGE);
+        if (!is_string($email) || strlen($email) > 254 || !filter_var(trim($email), FILTER_VALIDATE_EMAIL)
+            || !is_string($password) || $password === '' || strlen($password) > 72) {
+            return $this->view($request, $session, 'sign-in', 'Invalid credentials.', 422);
+        }
+        $ip = $request->getAttribute('client_ip', $request->getServerParams()['REMOTE_ADDR'] ?? null);
+        try {
+            $result = $this->auth->login(strtolower(trim($email)), $password,
+                is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP) ? $ip : null);
+        } catch (AuthException) {
+            return $this->view($request, $session, 'sign-in', 'Sign-in was not accepted.', 401);
+        }
+        if ($result->requires2FA && $result->challengeToken !== null) {
+            $session->set(self::CHALLENGE, $result->challengeToken);
+            return self::redirect('/sign-in/two-factor');
+        }
+        return $this->complete($request, $session, $result);
+    }
+
+    #[Route('GET', '/sign-in/two-factor', name: 'browser.two-factor')]
+    public function challenge(ServerRequestInterface $request): ResponseInterface
+    {
+        $session = $this->session($request);
+        return $session !== null && $session->has(self::CHALLENGE) ? $this->view($request, $session, 'two-factor') : self::redirect('/sign-in');
+    }
+
+    #[Route('POST', '/sign-in/two-factor', name: 'browser.two-factor.submit')]
+    #[Throttle(max: 5, per: 60)]
+    public function verify(ServerRequestInterface $request): ResponseInterface
+    {
+        $session = $this->session($request);
+        $challenge = $session?->get(self::CHALLENGE);
+        if ($session === null || !is_string($challenge)) {
+            return self::redirect('/sign-in');
+        }
+        $body = $request->getParsedBody();
+        $code = is_array($body) ? ($body['code'] ?? null) : null;
+        if (!is_string($code) || strlen($code) > 128 || trim($code) === '') {
+            return $this->view($request, $session, 'two-factor', 'Enter an authenticator code.', 422);
+        }
+        try {
+            return $this->complete($request, $session, $this->auth->verify2FA($challenge, $code));
+        } catch (AuthException) {
+            return $this->view($request, $session, 'two-factor', 'The code was not accepted. Restart sign-in if it expired.', 401);
+        }
+    }
+
+    #[Route('GET', '/account', name: 'browser.account')]
+    public function account(ServerRequestInterface $request): ResponseInterface
+    {
+        $session = $this->session($request);
+        if ($session === null) {
+            return self::unavailable();
+        }
+        // This starter does not issue or accept remember-me browser credentials.
+        $user = $this->guard()->authenticate($request->withCookieParams([]));
+        return $user === null ? self::redirect('/sign-in') : $this->view($request, $session, 'account');
+    }
+
+    #[Route('POST', '/sign-out', name: 'browser.sign-out')]
+    public function logout(ServerRequestInterface $request): ResponseInterface
+    {
+        $session = $this->session($request);
+        if ($session === null) {
+            return self::unavailable();
+        }
+        $this->guard()->logout();
+        $session->forget(self::CHALLENGE);
+        $session->regenerateToken();
+        return self::redirect('/sign-in');
+    }
+
+    #[Route('GET', '/forgot-password', name: 'browser.forgot-password')]
+    #[Route('POST', '/forgot-password', name: 'browser.forgot-password.submit')]
+    public function forgotPassword(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->passwordAction($request, false);
+    }
+
+    #[Route('GET', '/reset-password', name: 'browser.reset-password')]
+    #[Route('POST', '/reset-password', name: 'browser.reset-password.submit')]
+    public function resetPassword(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->passwordAction($request, true);
+    }
+
+    private function passwordAction(ServerRequestInterface $request, bool $reset): ResponseInterface
+    {
+        $session = $this->session($request);
+        if ($session === null) {
+            return self::unavailable();
+        }
+        $screen = $reset ? 'reset-password' : 'forgot-password';
+        if ($request->getMethod() === 'GET') {
+            return $this->view($request, $session, $screen);
+        }
+        // Inertia receives the same generic result and rate limits as the API.
+        $status = $reset ? $this->actions?->confirmPassword($request)->getStatusCode()
+            : $this->actions?->requestPassword($request)->getStatusCode();
+        if ($status === 202 && !$reset) {
+            return self::redirect('/reset-password');
+        }
+        if ($status === 200 && $reset) {
+            $session->forget(self::CHALLENGE);
+            $session->regenerateToken();
+            return self::redirect('/sign-in');
+        }
+        return match ($status) {
+            422 => $this->view($request, $session, $screen, 'Invalid or expired code, or invalid password.', 422),
+            429 => $this->view($request, $session, $screen, 'Too many requests. Try again later.', 429),
+            default => $this->view($request, $session, $screen, 'Password reset is temporarily unavailable.', 503),
+        };
+    }
+
+    private function complete(ServerRequestInterface $request, SessionInterface $session, AuthResult $result): ResponseInterface
+    {
+        if (!$result->success || $result->user === null) {
+            return $this->view($request, $session, 'sign-in', 'Sign-in was not accepted.', 401);
+        }
+        $this->guard()->login($result->user);
+        $session->forget(self::CHALLENGE);
+        $session->regenerateToken();
+        return self::redirect('/account');
+    }
+
+    private function session(ServerRequestInterface $request): ?SessionInterface
+    {
+        $session = $request->getAttribute('session');
+        return defined(JwtService::class . '::TYPE_ACCESS') && $session instanceof SessionInterface && $session->isStarted
+            ? $session : null;
+    }
+
+    private function guard(): SessionGuard
+    {
+        $guard = $this->guards->guard('session');
+        if (!$guard instanceof SessionGuard) {
+            throw new \LogicException('Browser authentication requires the session guard.');
+        }
+        return $guard;
+    }
+
+    private function view(ServerRequestInterface $request, SessionInterface $session, string $screen, string $error = '', int $status = 200): ResponseInterface
+    {
+        $page = $this->inertia->render('Auth/BrowserSession', [
+            'screen' => $screen, 'csrf' => $session->token(), 'error' => $error,
+        ])->toResponse($request->withHeader('X-Inertia', 'true'));
+        if (!$request->hasHeader('X-Inertia')) {
+            $nonce = $request->getAttribute('csp_nonce');
+            $script = $this->vite->getAsset('resources/js/app.tsx');
+            if ($script === null) {
+                return Response::html('Build the Inertia assets before opening the sign-in page.', 503)
+                    ->withHeader('Cache-Control', 'private, no-store')->withHeader('Vary', 'X-Inertia');
+            }
+            $page = Response::html($this->renderer->render('auth.browser-session', [
+                'page' => (string) $page->getBody(), 'nonce' => is_string($nonce) ? $nonce : '',
+                'script' => '/build/' . $script,
+            ]), $status)->withHeader('Vary', 'X-Inertia');
+        }
+        return $page->withHeader('Cache-Control', 'private, no-store');
+    }
+
+    private static function redirect(string $path): Response
+    {
+        return Response::redirect($path, 303)->withHeader('Cache-Control', 'private, no-store');
+    }
+
+    private static function unavailable(): Response
+    {
+        return Response::html('Browser sign-in requires the compatible Auth candidate and sessions.', 503)
+            ->withHeader('Cache-Control', 'no-store');
+    }
+}
