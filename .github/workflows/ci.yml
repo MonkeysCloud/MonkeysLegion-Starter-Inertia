@@ -17,4 +17,12 @@ jobs:
           coverage: none
       - run: composer validate --strict --no-check-lock
       - run: composer install --no-interaction --prefer-dist --no-scripts
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Build Inertia assets for browser session tests
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
       - run: composer test
