@@ -12,11 +12,12 @@ auth {
     access_ttl      = 1800      # 30 minutes
     refresh_ttl     = 604800    # 7 days
 
-    # Public paths (bypass authentication)
-    # Use "*" to disable auth entirely (dev mode)
-    public_paths = [
-        "*"
-    ]
+    users {
+        password_column = "password_hash"
+    }
+
+    # Browser sign-in authenticates explicitly; mutation routes retain global CSRF protection.
+    public_paths = ["/", "/about", "/sign-in", "/sign-in/two-factor"]
 
     # ─── Optional Settings (uncomment to customize) ───────────────────────────
 
