@@ -1,15 +1,30 @@
-# MonkeysLegion Inertia starter (private candidate)
+# MonkeysLegion Inertia Starter
 
-This project is a private review baseline, not a released starter. It carries the skeleton examples and the Phase 3 account-action integration. The latter requires the unpublished Auth candidate and its migration. Do not use this candidate with production data.
+A React starter using [Inertia](https://inertiajs.com/) and Vite with PHP routes and controllers. The browser uses session cookies, not bearer tokens. Built on [MonkeysLegion](https://github.com/MonkeysCloud/MonkeysLegion).
+
+## Quick start
+
+Requires PHP 8.4+, Composer 2, Node.js 22 with npm, and a supported database for persistence. The project requires MonkeysLegion `^2.2` and installs dependencies from Packagist.
 
 ```sh
+git clone https://github.com/MonkeysCloud/MonkeysLegion-Starter-Inertia.git
+cd MonkeysLegion-Starter-Inertia
 cp .env.example .env
-composer install --no-scripts
-composer test
+composer install
+npm ci
+npm run build
 ```
 
-The browser preview uses React/Inertia for `/sign-in`, `/sign-in/two-factor`, and `/account` and uses standard form POSTs with session CSRF tokens. Build assets with `npm ci && npm run build` before starting the app. Sign-in rotates the session and CSRF token and does not send bearer tokens to the browser.
+Set your database credentials in `.env` and prepare your application's schema using the [database guide](docs/guides/database.md). Browser sign-in requires an existing account in that database. Run `composer serve` to start the local server on port 8000. Never commit `.env`.
 
-`tests/Browser/session.cjs` is an opt-in Playwright Chromium smoke test. Point `ML_BROWSER_URL` at a disposable `127.0.0.1` instance configured with the Phase 3 candidate packages and a fixture user (`member@example.test` / `fixture-password`, no TOTP). The test requires Playwright and installed Chromium; run `node tests/Browser/session.cjs`. Do not use these fixture credentials in staging or production. `tests/Browser/recovery.cjs` separately checks TOTP and password reset using local HTTPS, Redis, a queue worker, and Mailpit. See the [recovery smoke setup](tests/Browser/README.md). Hosted staging verification remains open.
+## What’s included
 
-Use [the account-action setup guide](docs/guides/starter-account-actions.md) for database and delivery prerequisites. For release, verify the final package constraints in a clean Composer install and run protected staging security, browser, mail, and queue checks. Never commit local environment or Composer overrides.
+- Open `http://localhost:8000/sign-in`. The sign-in, two-factor, and account screens use CSRF-protected forms. Sign-in rotates the session and CSRF token; sign-out is a POST to `/sign-out`.
+- Build the frontend before opening the account screens or running PHP tests. Vite generates `public/build/manifest.json`, which the server needs to render those pages.
+- The [optional Playwright smoke tests](tests/Browser/README.md) use a disposable loopback installation.
+
+For email verification or password reset, see the [account-action setup guide](docs/guides/starter-account-actions.md). Test signed-out access, code delivery, and the deployment's security settings before enabling recovery in production.
+
+## Tests and documentation
+
+Run `composer test` with PDO SQLite enabled for SQLite tests. See the [framework guides](docs/index.md) and [security reporting policy](SECURITY.md). This project is [MIT licensed](LICENSE).

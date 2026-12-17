@@ -1,6 +1,6 @@
 {
     "name": "monkeyscloud/monkeyslegion-starter-inertia",
-    "description": "MonkeysLegion Inertia starter (private candidate)",
+    "description": "MonkeysLegion Inertia application starter",
     "type": "project",
     "license": "MIT",
     "keywords": [
