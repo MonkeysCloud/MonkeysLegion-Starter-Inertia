@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Controller\Api\AccountActionController;
 use MonkeysLegion\Auth\DTO\AuthResult;
 use MonkeysLegion\Auth\Exception\AuthException;
 use MonkeysLegion\Auth\Guard\AuthManager;
@@ -30,6 +31,7 @@ final readonly class BrowserSessionController
         private Renderer $renderer,
         private Inertia $inertia,
         private ViteManifest $vite,
+        private ?AccountActionController $actions = null,
     ) {}
 
     #[Route('GET', '/sign-in', name: 'browser.sign-in')]
@@ -120,6 +122,48 @@ final readonly class BrowserSessionController
         $session->forget(self::CHALLENGE);
         $session->regenerateToken();
         return self::redirect('/sign-in');
+    }
+
+    #[Route('GET', '/forgot-password', name: 'browser.forgot-password')]
+    #[Route('POST', '/forgot-password', name: 'browser.forgot-password.submit')]
+    public function forgotPassword(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->passwordAction($request, false);
+    }
+
+    #[Route('GET', '/reset-password', name: 'browser.reset-password')]
+    #[Route('POST', '/reset-password', name: 'browser.reset-password.submit')]
+    public function resetPassword(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->passwordAction($request, true);
+    }
+
+    private function passwordAction(ServerRequestInterface $request, bool $reset): ResponseInterface
+    {
+        $session = $this->session($request);
+        if ($session === null) {
+            return self::unavailable();
+        }
+        $screen = $reset ? 'reset-password' : 'forgot-password';
+        if ($request->getMethod() === 'GET') {
+            return $this->view($request, $session, $screen);
+        }
+        // Inertia receives the same generic result and rate limits as the API.
+        $status = $reset ? $this->actions?->confirmPassword($request)->getStatusCode()
+            : $this->actions?->requestPassword($request)->getStatusCode();
+        if ($status === 202 && !$reset) {
+            return self::redirect('/reset-password');
+        }
+        if ($status === 200 && $reset) {
+            $session->forget(self::CHALLENGE);
+            $session->regenerateToken();
+            return self::redirect('/sign-in');
+        }
+        return match ($status) {
+            422 => $this->view($request, $session, $screen, 'Invalid or expired code, or invalid password.', 422),
+            429 => $this->view($request, $session, $screen, 'Too many requests. Try again later.', 429),
+            default => $this->view($request, $session, $screen, 'Password reset is temporarily unavailable.', 503),
+        };
     }
 
     private function complete(ServerRequestInterface $request, SessionInterface $session, AuthResult $result): ResponseInterface

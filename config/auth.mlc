@@ -17,7 +17,7 @@ auth {
     }
 
     # Browser sign-in authenticates explicitly; mutation routes retain global CSRF protection.
-    public_paths = ["/", "/about", "/sign-in", "/sign-in/two-factor"]
+    public_paths = ["/", "/about", "/sign-in", "/sign-in/two-factor", "/forgot-password", "/reset-password"]
 
     # ─── Optional Settings (uncomment to customize) ───────────────────────────
 

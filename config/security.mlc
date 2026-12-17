@@ -79,7 +79,8 @@ security {
     # ── Signed URLs ───────────────────────────────────────────────────────────
     signed_urls {
         # URI prefixes that require a valid signature
-        protected = ["/verify-email", "/reset-password", "/unsubscribe/"]
+        # Password reset uses a code in the CSRF-protected form, not a signed URL.
+        protected = ["/verify-email", "/unsubscribe/"]
     }
 
     # ── GDPR ──────────────────────────────────────────────────────────────────
