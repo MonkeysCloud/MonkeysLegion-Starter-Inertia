@@ -80,6 +80,12 @@ async function readCodes(mail, email, count) {
         await status(sent);
         assert.equal(path(), '/verify-email');
         await signedOut();
+        await go('/sign-in');
+        await field('Email').fill(email);
+        await field('Password').fill(password);
+        await button('Sign in').click();
+        await page.waitForURL(new URL('/verify-email', base).href);
+        await signedOut();
         const [first] = await readCodes(mail, email, 1);
         assert.ok(!(await page.locator('#app').getAttribute('data-page')).includes(first), 'Code must not be a page prop');
 

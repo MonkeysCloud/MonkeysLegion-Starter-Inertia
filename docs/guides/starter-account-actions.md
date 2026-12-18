@@ -10,7 +10,7 @@ The users table needs a unique `email`, a `name` column (included for new instal
 2. Open `/verify-email` and enter the code from the email. If mail didn't arrive, request a code there. Requests use the same rate limits as the account-action API. The generic acknowledgement does not guarantee delivery.
 3. A valid code marks the address verified and returns you to `/sign-in`. Expired, incorrect, and reused codes are rejected. Codes are submitted in a CSRF-protected form, never in a URL.
 
-Verification records mailbox ownership; it does not gate the existing sign-in flow or change authorization policy. Configure HTTPS, secure session cookies, shared Auth state, and working queue and mail delivery before offering signup to users.
+Verification records mailbox ownership. Configure HTTPS, secure session cookies, shared Auth state, and working queue and mail delivery before offering signup to users.
 
 ## Browser two-factor authentication
 
@@ -36,3 +36,7 @@ All endpoints are POST under `/api/v2/account-actions`:
 Rate limits apply to requests and confirmations. The queue carries the address and purpose, never the token. The worker looks up the recipient, issues a code, and sends it directly through the configured transport. Do not log confirmation bodies or email contents. Schedule pruning of expired account-action records.
 
 Password reset increments the credential version and clears the stored `remember_token` digest in the same transaction. Ensure existing databases add the nullable `remember_token` column (64 characters) before enabling reset; the starter's entity mapping declares it for new schemas. A local SQLite guard test covers existing session and remember-me revocation. Other authentication guards and deployed starter kits still need verification. Check HTTP routing and CSRF with the real deployment configuration.
+
+### Browser verification policy
+
+Browser sign-in only starts a session after successful credentials (including TOTP where configured) and a verified email address. Account and authenticator pages also check current verification status. Existing users with a null `email_verified_at` must verify their address before they can sign in again. Resend and password recovery remain available to signed-out users. This policy does not change the API starter or automatically protect additional application routes.

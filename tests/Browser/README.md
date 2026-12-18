@@ -11,10 +11,10 @@ Signup creates its own address and checks real browser form submission, CSRF rej
 
 ## Password recovery fixture
 
-To run `node tests/Browser/recovery.cjs` with the same stack, seed `member@example.test` with a hash of `fixture-password`, a positive token version, and TOTP secret `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ` (RFC fixture key only). The test changes this password; reset the fixture and use fresh Redis state for each run.
+To run `node tests/Browser/recovery.cjs` with the same stack, seed `member@example.test` with a hash of `fixture-password`, a positive token version, a non-null `email_verified_at`, and TOTP secret `GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ` (RFC fixture key only). The test changes this password; reset the fixture and use fresh Redis state for each run.
 
 The run checks Secure/HttpOnly/SameSite and host-only cookie settings, TOTP with CSRF, actual queue-to-SMTP delivery, single-use recovery, revocation of the previous session, and continued TOTP enforcement after reset. It does not validate a hosted certificate or deployment configuration. Never use these credentials, the fixture TOTP key, or the local SMTP settings on a real deployment.
 
 ## Authenticator enrollment and recovery codes
 
-Seed `member@example.test` with a hash of `fixture-password`, but **without** a TOTP secret. Run `node tests/Browser/totp.cjs` with the same HTTPS and isolated Redis configuration; no inbox or worker is required for this test. It exercises the real forms, CSRF, old-session revocation, recovery-code replacement, sign-in using recovery codes, and disable. Reset the fixture and Auth state before rerunning it.
+Seed `member@example.test` with a hash of `fixture-password` and a non-null `email_verified_at`, but **without** a TOTP secret. Run `node tests/Browser/totp.cjs` with the same HTTPS and isolated Redis configuration; no inbox or worker is required for this test. It exercises the real forms, CSRF, old-session revocation, recovery-code replacement, sign-in using recovery codes, and disable. Reset the fixture and Auth state before rerunning it.

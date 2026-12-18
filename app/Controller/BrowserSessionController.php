@@ -121,7 +121,13 @@ final readonly class BrowserSessionController
             return self::unavailable();
         }
         $user = $this->browserUser($request);
-        return $user === null ? self::redirect('/sign-in') : $this->view($request, $session, 'account',
+        if ($user === null) {
+            return self::redirect('/sign-in');
+        }
+        if (!$user->isVerified) {
+            return self::redirect('/verify-email');
+        }
+        return $this->view($request, $session, 'account',
             extra: ['totpEnabled' => $user->hasTwoFactorEnabled(), 'totpAvailable' => $this->totpAvailable()]);
     }
 
@@ -158,6 +164,9 @@ final readonly class BrowserSessionController
         $user = $this->browserUser($request);
         if ($user === null) {
             return self::redirect('/sign-in');
+        }
+        if (!$user->isVerified) {
+            return self::redirect('/verify-email');
         }
         if ($this->totp === null || $this->limiter === null || !$this->replay instanceof TotpReplayStoreInterface) {
             return $this->accountError($request, $session, $user, 'Two-factor management is unavailable.', 503);
@@ -398,6 +407,10 @@ final readonly class BrowserSessionController
     {
         if (!$result->success || $result->user === null) {
             return $this->view($request, $session, 'sign-in', 'Sign-in was not accepted.', 401);
+        }
+        if (!$result->user instanceof User || !$result->user->isVerified) {
+            $session->forget(self::CHALLENGE);
+            return self::redirect('/verify-email');
         }
         $this->guard()->login($result->user);
         $session->forget(self::CHALLENGE);

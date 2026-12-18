@@ -70,11 +70,17 @@ final class BrowserSessionTest extends TestCase
             };
             self::assertSame(419, $middleware->process($submit, $endpoint)->getStatusCode());
             $response = $middleware->process($submit->withHeader('X-CSRF-Token', $csrf), $endpoint);
+            self::assertSame('/verify-email', $response->getHeaderLine('Location'));
+            self::assertSame('/sign-in', $controller->account($request)->getHeaderLine('Location'));
+            $user->markEmailVerified();
+            $response = $middleware->process($submit->withHeader('X-CSRF-Token', $csrf), $endpoint);
             self::assertSame(303, $response->getStatusCode());
             self::assertSame('/account', $response->getHeaderLine('Location'));
             self::assertNotSame($originalId, $session->getId());
             self::assertNotSame($csrf, $session->token());
             self::assertSame(200, $controller->account($request)->getStatusCode());
+            $user->email_verified_at = null;
+            self::assertSame('/verify-email', $controller->account($request)->getHeaderLine('Location'));
             $controller->logout($request);
             self::assertSame('/sign-in', $controller->account($request)->getHeaderLine('Location'));
             $session->save();
