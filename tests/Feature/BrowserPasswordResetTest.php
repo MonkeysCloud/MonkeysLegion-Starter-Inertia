@@ -6,6 +6,8 @@ namespace Tests\Feature;
 
 use App\Controller\Api\AccountActionController;
 use App\Controller\BrowserSessionController;
+use App\Service\BrowserIdentity;
+use App\Service\BrowserSessions;
 use MonkeysLegion\Auth\Contract\UserProviderInterface;
 use MonkeysLegion\Auth\Guard\AuthManager;
 use MonkeysLegion\Auth\Service\AuthService;
@@ -75,8 +77,9 @@ final class BrowserPasswordResetTest extends TestCase
             $parser = new Parser();
             $renderer = new Renderer($parser, new Compiler($parser), new Loader(dirname(__DIR__, 2) . '/resources/views', $dir), false, $dir);
             $auth = new AuthService($this->createStub(UserProviderInterface::class), new PasswordHasher(), new JwtService(bin2hex(random_bytes(32))));
-            $controller = new BrowserSessionController($auth, new AuthManager('session'), $renderer, new Inertia(),
-                new ViteManifest($dir . '/manifest.json'), $actions);
+            $devices = new BrowserSessions($connection, $config);
+            $controller = new BrowserSessionController($auth, new BrowserIdentity(new AuthManager('session'), $devices), $renderer, new Inertia(),
+                new ViteManifest($dir . '/manifest.json'), $devices, $actions);
             $middleware = new SessionCsrfMiddleware(sessionToken: static fn (): string => $session->token(), origin: 'https://example.test');
             $request = new ServerRequest()->withAttribute('session', $session)->withHeader('Host', 'untrusted.example.test')->withHeader('X-Inertia', 'true');
             $forgotForm = $controller->forgotPassword($request);

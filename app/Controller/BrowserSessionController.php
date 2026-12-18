@@ -6,6 +6,8 @@ namespace App\Controller;
 
 use App\Controller\Api\AccountActionController;
 use App\Entity\User;
+use App\Service\BrowserIdentity;
+use App\Service\BrowserSessions;
 use App\Service\TotpEnrollment;
 use MonkeysLegion\Auth\Contract\ChallengeReplayStoreInterface;
 use MonkeysLegion\Auth\Contract\RateLimiterInterface;
@@ -14,8 +16,6 @@ use MonkeysLegion\Auth\DTO\AuthResult;
 use MonkeysLegion\Auth\Exception\AuthException;
 use MonkeysLegion\Auth\Exception\RateLimitExceededException;
 use MonkeysLegion\Auth\Exception\UserAlreadyExistsException;
-use MonkeysLegion\Auth\Guard\AuthManager;
-use MonkeysLegion\Auth\Guard\SessionGuard;
 use MonkeysLegion\Auth\Service\AuthService;
 use MonkeysLegion\Auth\Service\JwtService;
 use MonkeysLegion\Http\Message\Response;
@@ -36,10 +36,11 @@ final readonly class BrowserSessionController
 
     public function __construct(
         private AuthService $auth,
-        private AuthManager $guards,
+        private BrowserIdentity $identity,
         private Renderer $renderer,
         private Inertia $inertia,
         private ViteManifest $vite,
+        private BrowserSessions $devices,
         private ?AccountActionController $actions = null,
         private ?TotpEnrollment $totp = null,
         private ?RateLimiterInterface $limiter = null,
@@ -120,7 +121,7 @@ final readonly class BrowserSessionController
         if ($session === null) {
             return self::unavailable();
         }
-        $user = $this->browserUser($request);
+        $user = $this->identity->authenticate($request, $session);
         if ($user === null) {
             return self::redirect('/sign-in');
         }
@@ -128,7 +129,27 @@ final readonly class BrowserSessionController
             return self::redirect('/verify-email');
         }
         return $this->view($request, $session, 'account',
-            extra: ['totpEnabled' => $user->hasTwoFactorEnabled(), 'totpAvailable' => $this->totpAvailable()]);
+            extra: $this->accountProps($session, $user));
+    }
+
+    #[Route('POST', '/account/sessions/revoke', name: 'browser.sessions.revoke')]
+    public function revokeSession(ServerRequestInterface $request): ResponseInterface
+    {
+        $session = $this->session($request);
+        if ($session === null) {
+            return self::unavailable();
+        }
+        $user = $this->identity->authenticate($request, $session);
+        if ($user === null || !$user->isVerified) {
+            return self::redirect($user === null ? '/sign-in' : '/verify-email');
+        }
+        $body = $request->getParsedBody();
+        $id = is_array($body) ? ($body['device'] ?? null) : null;
+        if (!is_string($id) || preg_match('/\A[0-9a-f]{32}\z/', $id) !== 1
+            || !$this->devices->revokeOther($session, $user, $id)) {
+            return $this->accountError($request, $session, $user, 'That other browser session was not found.', 404);
+        }
+        return self::redirect('/account');
     }
 
     #[Route('POST', '/account/two-factor/begin', name: 'browser.totp.begin')]
@@ -161,7 +182,7 @@ final readonly class BrowserSessionController
         if ($session === null) {
             return self::unavailable();
         }
-        $user = $this->browserUser($request);
+        $user = $this->identity->authenticate($request, $session);
         if ($user === null) {
             return self::redirect('/sign-in');
         }
@@ -209,28 +230,24 @@ final readonly class BrowserSessionController
         return $this->totp !== null && $this->limiter !== null && $this->replay instanceof TotpReplayStoreInterface;
     }
 
-    private function browserUser(ServerRequestInterface $request): ?User
+    /** @return array<string, mixed> */
+    private function accountProps(SessionInterface $session, User $user): array
     {
-        // Do not use bearer credentials or remember-me for browser account mutations.
-        $guard = $this->guard();
-        $guard->reset();
-        $user = $guard->authenticate($request->withCookieParams([]));
-        return $user instanceof User ? $user : null;
+        return ['totpEnabled' => $user->hasTwoFactorEnabled(), 'totpAvailable' => $this->totpAvailable(),
+            'devices' => $this->devices->active($session, $user)];
     }
 
     private function accountError(ServerRequestInterface $request, SessionInterface $session, User $user, string $error, int $status): ResponseInterface
     {
         return $this->view($request, $session, 'account', $error, $status,
-            extra: ['totpEnabled' => $user->hasTwoFactorEnabled(), 'totpAvailable' => $this->totpAvailable()]);
+            extra: $this->accountProps($session, $user));
     }
 
     /** @param list<string> $codes */
     private function finishTotpChange(SessionInterface $session, array $codes): ResponseInterface
     {
         // The database also revokes every previous session, challenge and token version.
-        $session->invalidate();
-        $this->guard()->reset();
-        $session->regenerateToken();
+        $this->identity->logout($session);
         return $codes === [] ? self::redirect('/sign-in') : $this->totpPage($session, codes: $codes);
     }
 
@@ -252,10 +269,7 @@ final readonly class BrowserSessionController
         if ($session === null) {
             return self::unavailable();
         }
-        $this->guard()->logout();
-        $session->forget(self::CHALLENGE);
-        $session->forget(self::TOTP_SETUP);
-        $session->regenerateToken();
+        $this->identity->logout($session);
         return self::redirect('/sign-in');
     }
 
@@ -415,10 +429,11 @@ final readonly class BrowserSessionController
             $session->forget(self::CHALLENGE);
             return self::redirect('/verify-email');
         }
-        $this->guard()->login($result->user);
+        if (!$this->identity->login($request, $session, $result->user)) {
+            return $this->view($request, $session, 'sign-in', 'Sign-in was not accepted. Please try again.', 401);
+        }
         $session->forget(self::CHALLENGE);
         $session->forget(self::TOTP_SETUP);
-        $session->regenerateToken();
         return self::redirect('/account');
     }
 
@@ -427,15 +442,6 @@ final readonly class BrowserSessionController
         $session = $request->getAttribute('session');
         return defined(JwtService::class . '::TYPE_ACCESS') && $session instanceof SessionInterface && $session->isStarted
             ? $session : null;
-    }
-
-    private function guard(): SessionGuard
-    {
-        $guard = $this->guards->guard('session');
-        if (!$guard instanceof SessionGuard) {
-            throw new \LogicException('Browser authentication requires the session guard.');
-        }
-        return $guard;
     }
 
     /** @param array<string, mixed> $extra */

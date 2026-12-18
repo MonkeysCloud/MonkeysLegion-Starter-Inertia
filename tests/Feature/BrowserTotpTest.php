@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Controller\BrowserSessionController;
+use App\Service\BrowserIdentity;
+use App\Service\BrowserSessions;
 use App\Service\TotpEnrollment;
 use Laminas\Diactoros\ServerRequest;
 use MonkeysLegion\Auth\Guard\AuthManager;
@@ -22,6 +24,8 @@ use MonkeysLegion\Encryption\Encrypter;
 use MonkeysLegion\Encryption\Key\Key;
 use MonkeysLegion\Framework\Auth\DatabaseUserProvider;
 use MonkeysLegion\Inertia\Inertia;
+use MonkeysLegion\Mlc\Config;
+
 use MonkeysLegion\Template\Compiler;
 use MonkeysLegion\Template\Loader;
 use MonkeysLegion\Template\Parser;
@@ -37,6 +41,7 @@ final class BrowserTotpTest extends TestCase
         $root = dirname(__DIR__, 2);
         $db = new PDO('sqlite::memory:');
         $db->exec((string) file_get_contents($root . '/database/migrations/totp-enrollment.sql'));
+        $db->exec((string) file_get_contents($root . '/database/migrations/browser-sessions.sql'));
         $db->exec('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password_hash TEXT, '
             . 'token_version INT, remember_token TEXT, two_factor_secret TEXT, email_verified_at TEXT)');
         $hasher = new PasswordHasher(algorithm: PASSWORD_BCRYPT, bcryptCost: 4);
@@ -66,8 +71,9 @@ final class BrowserTotpTest extends TestCase
         Container::setInstance(new Container([ConnectionInterface::class => $connection, Encrypter::class => $encrypter]));
         try {
             $renderer = new Renderer($parser, new Compiler($parser), new Loader($root . '/resources/views', $tmp), false, $tmp);
-            $controller = new BrowserSessionController($auth, new AuthManager('session')->register('session', $guard),
-                $renderer, new Inertia(), new ViteManifest($root . '/public/build/manifest.json'),
+            $devices = new BrowserSessions($connection, new Config([]));
+            $controller = new BrowserSessionController($auth, new BrowserIdentity(new AuthManager('session')->register('session', $guard), $devices),
+                $renderer, new Inertia(), new ViteManifest($root . '/public/build/manifest.json'), $devices,
                 totp: new TotpEnrollment($connection, $hasher, $totp, $encrypter), limiter: $limiter, replay: $replay);
             $request = new ServerRequest()->withAttribute('session', $session)->withHeader('X-Inertia', 'true');
             $credentials = $request->withMethod('POST')->withParsedBody(['email' => $email, 'password' => $password]);

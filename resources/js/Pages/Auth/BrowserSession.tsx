@@ -1,6 +1,8 @@
 import { Head } from '@inertiajs/react';
 import PasswordResetForm from '../../Components/PasswordResetForm';
 
+type Device = { id: string; label: string; lastSeenAt: number; current: boolean };
+
 type Props = {
     screen: 'sign-in' | 'two-factor' | 'account' | 'forgot-password' | 'reset-password' | 'sign-up' | 'verify-email';
     csrf: string;
@@ -8,9 +10,10 @@ type Props = {
     notice: string;
     totpEnabled?: boolean;
     totpAvailable?: boolean;
+    devices?: Device[];
 };
 
-export default function BrowserSession({ screen, csrf, error, notice, totpEnabled, totpAvailable }: Props) {
+export default function BrowserSession({ screen, csrf, error, notice, totpEnabled, totpAvailable, devices = [] }: Props) {
     const title = { account: 'Your account', 'two-factor': 'Authenticator verification', 'sign-in': 'Sign in',
         'forgot-password': 'Request a password reset', 'reset-password': 'Reset password',
         'sign-up': 'Create an account', 'verify-email': 'Verify your email' }[screen];
@@ -62,10 +65,28 @@ export default function BrowserSession({ screen, csrf, error, notice, totpEnable
                         <button type="submit">Set up an authenticator</button>
                     </form>}
             </section>
+            <section aria-labelledby="active-browsers">
+                <h2 id="active-browsers">Active browser sessions</h2>
+                <p>Sessions are listed by browser, not by physical device. Browser labels may be inaccurate.</p>
+                <ul>{devices.map(({ id, label, lastSeenAt, current }) => {
+                    const seen = new Date(lastSeenAt * 1000);
+                    return <li key={id}>
+                        <strong>{current ? 'This browser' : 'Other browser'}</strong>
+                        <p>{label}</p>
+                        <p>Last active: <time dateTime={seen.toISOString()}>{seen.toLocaleString()}</time></p>
+                        {!current && <form method="post" action="/account/sessions/revoke">
+                            <input type="hidden" name="_csrf" value={csrf} />
+                            <input type="hidden" name="device" value={id} />
+                            <button type="submit">Sign out this browser session</button>
+                        </form>}
+                    </li>;
+                })}</ul>
+            </section>
             <form method="post" action="/sign-out">
                 <input type="hidden" name="_csrf" value={csrf} />
                 <button type="submit">Sign out</button>
             </form>
+            <p><a href="/account/delete">Delete your account</a></p>
         </> : screen === 'two-factor' ? <form method="post" action="/sign-in/two-factor">
             <input type="hidden" name="_csrf" value={csrf} />
             <label htmlFor="code">Authenticator or recovery code</label>
