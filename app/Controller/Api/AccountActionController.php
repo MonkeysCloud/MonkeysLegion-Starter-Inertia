@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controller\Api;
 
 use App\Job\SendAccountActionJob;
+use App\Service\SignedPasswordReset;
 use App\Service\StarterAccountService;
 use MonkeysLegion\Auth\Contract\RateLimiterInterface;
 use MonkeysLegion\Auth\Service\AccountAction;
@@ -28,7 +29,9 @@ final readonly class AccountActionController
     #[Route('POST', '/password/request', name: 'account.password.request')]
     public function requestPassword(ServerRequestInterface $request): Response
     {
-        return $this->canDeliver() ? $this->requestAction($request, AccountAction::ResetPassword)
+        return $this->canDeliver() && $this->accounts->canIssueSignedPasswordReset()
+            && SignedPasswordReset::landingUrl($this->config) !== null
+            ? $this->requestAction($request, AccountAction::ResetPassword)
             : self::reply('Account actions are not available.', 503);
     }
 
@@ -67,14 +70,14 @@ final readonly class AccountActionController
         $token = is_array($body) ? ($body['token'] ?? null) : null;
         $password = is_array($body) ? ($body['password'] ?? null) : null;
         if (!is_string($token) || !is_string($password) || strlen($password) > 72 || strlen($password) < 8) {
-            return self::reply('Invalid code or password.', 422);
+            return self::reply('Invalid or expired reset credential, or invalid password.', 422);
         }
         try {
             $changed = $this->accounts->resetPassword($token, $password);
         } catch (\InvalidArgumentException) {
-            return self::reply('Invalid code or password.', 422);
+            return self::reply('Invalid or expired reset credential, or invalid password.', 422);
         }
-        return $changed ? self::reply('Password updated.', 200) : self::reply('Invalid code or password.', 422);
+        return $changed ? self::reply('Password updated.', 200) : self::reply('Invalid or expired reset credential, or invalid password.', 422);
     }
 
     private function requestAction(ServerRequestInterface $request, AccountAction $action): Response
@@ -92,7 +95,10 @@ final readonly class AccountActionController
                 $this->queue->dispatch(new SendAccountActionJob($email, $action->value));
             }
         }
-        return self::reply('If the account is eligible, a code will be sent.', 202);
+        $notice = $action === AccountAction::ResetPassword
+            ? 'If the account is eligible, a reset link will be sent.'
+            : 'If the account is eligible, a code will be sent.';
+        return self::reply($notice, 202);
     }
 
     public function canDeliver(): bool

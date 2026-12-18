@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Job;
 
+use App\Service\SignedPasswordReset;
 use App\Service\StarterAccountService;
 use MonkeysLegion\Auth\Service\AccountAction;
 use MonkeysLegion\Mail\Message;
@@ -30,6 +31,9 @@ final readonly class SendAccountActionJob implements DispatchableJobInterface
             throw new \InvalidArgumentException('Account action mail requires valid sender and recipient addresses.');
         }
         $action = AccountAction::from($this->purpose);
+        $resetUrl = $action === AccountAction::ResetPassword
+            ? (SignedPasswordReset::landingUrl($config) ?? throw new \LogicException('Password reset requires a trusted APP_URL origin.'))
+            : null;
         $token = $accounts->issueForEmail($action, $this->email);
         if ($token === null) {
             return;
@@ -38,8 +42,14 @@ final readonly class SendAccountActionJob implements DispatchableJobInterface
             AccountAction::VerifyEmail => 'Verify your email address',
             AccountAction::ResetPassword => 'Reset your password',
         };
+        $target = $resetUrl === null ? $token : $resetUrl . '#token=' . $token;
+        $instructions = $resetUrl === null ? 'Enter this code in the app to complete your request.'
+            : 'Open this link in the app to reset your password.';
+        $delivery = $resetUrl === null ? $target : '<a href="'
+            . htmlspecialchars($target, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+            . '">Reset your password</a>';
         $message = new Message(to: $this->email, subject: $subject,
-            content: "Enter this code in the app to complete your request. It expires in 30 minutes.\n\n{$token}\n\nIgnore this message if you did not request it.");
+            content: "{$instructions} It expires in 30 minutes.\n\n{$delivery}\n\nIgnore this message if you did not request it.");
         $message->setFrom($from);
         $mail->send($message);
     }

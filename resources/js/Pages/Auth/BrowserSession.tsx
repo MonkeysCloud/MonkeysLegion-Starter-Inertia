@@ -1,4 +1,5 @@
 import { Head } from '@inertiajs/react';
+import PasswordResetForm from '../../Components/PasswordResetForm';
 
 type Props = {
     screen: 'sign-in' | 'two-factor' | 'account' | 'forgot-password' | 'reset-password' | 'sign-up' | 'verify-email';
@@ -74,16 +75,9 @@ export default function BrowserSession({ screen, csrf, error, notice, totpEnable
             <input type="hidden" name="_csrf" value={csrf} />
             <label htmlFor="reset-email">Email</label>
             <input id="reset-email" name="email" type="email" autoComplete="email" maxLength={254} required />
-            <button type="submit">Send reset code</button>
-        </form> : screen === 'reset-password' ? <form method="post" action="/reset-password">
-            <p>If the account is eligible, a reset code will be sent.</p>
-            <input type="hidden" name="_csrf" value={csrf} />
-            <label htmlFor="token">Reset code</label>
-            <input id="token" name="token" autoComplete="one-time-code" maxLength={64} required />
-            <label htmlFor="new-password">New password</label>
-            <input id="new-password" name="password" type="password" autoComplete="new-password" minLength={8} maxLength={72} required />
-            <button type="submit">Reset password</button>
-        </form> : <form method="post" action="/sign-in">
+            <button type="submit">Send reset link</button>
+        </form> : screen === 'reset-password' ? <PasswordResetForm csrf={csrf} failed={error !== ''} />
+        : <form method="post" action="/sign-in">
             <input type="hidden" name="_csrf" value={csrf} />
             <label htmlFor="email">Email</label>
             <input id="email" name="email" type="email" autoComplete="username" maxLength={254} required />

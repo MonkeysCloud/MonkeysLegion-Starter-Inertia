@@ -382,13 +382,16 @@ final readonly class BrowserSessionController
         }
         $screen = $reset ? 'reset-password' : 'forgot-password';
         if ($request->getMethod() === 'GET') {
-            return $this->view($request, $session, $screen);
+            return $this->view($request, $session, $screen,
+                notice: !$reset && $session->pull('starter.reset_link_requested') === true
+                    ? 'If the account is eligible, a reset link will be sent.' : '');
         }
         // Inertia receives the same generic result and rate limits as the API.
         $status = $reset ? $this->actions?->confirmPassword($request)->getStatusCode()
             : $this->actions?->requestPassword($request)->getStatusCode();
         if ($status === 202 && !$reset) {
-            return self::redirect('/reset-password');
+            $session->set('starter.reset_link_requested', true);
+            return self::redirect('/forgot-password');
         }
         if ($status === 200 && $reset) {
             $session->forget(self::CHALLENGE);
@@ -397,7 +400,7 @@ final readonly class BrowserSessionController
             return self::redirect('/sign-in');
         }
         return match ($status) {
-            422 => $this->view($request, $session, $screen, 'Invalid or expired code, or invalid password.', 422),
+            422 => $this->view($request, $session, $screen, 'Invalid or expired link, or invalid password. Reopen the email link to try again.', 422),
             429 => $this->view($request, $session, $screen, 'Too many requests. Try again later.', 429),
             default => $this->view($request, $session, $screen, 'Password reset is temporarily unavailable.', 503),
         };

@@ -11,7 +11,7 @@ function totp() {
     return String((bytes.readUInt32BE(bytes[19] & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
 }
 
-async function readCode(mail, seen) {
+async function readResetLink(mail, seen) {
     for (let i = 0; i < 40; i++) {
         const response = await fetch(new URL('/api/v1/messages', mail));
         assert.ok(response.ok, 'Mailpit inbox request failed');
@@ -20,9 +20,9 @@ async function readCode(mail, seen) {
         if (entry) {
             const detail = await fetch(new URL(`/api/v1/message/${encodeURIComponent(entry.ID)}`, mail));
             assert.ok(detail.ok);
-            const code = (await detail.json()).Text?.match(/\b[a-f0-9]{64}\b/)?.[0];
-            assert.ok(code, 'No reset code found in captured email');
-            return code;
+            const link = (await detail.json()).HTML?.match(/href="(https:\/\/[^"\s]+\/reset-password#token=v1\.[0-9]+\.[a-f0-9]{64}\.[a-f0-9]{64})"/)?.[1];
+            assert.ok(link, 'No signed reset link found in captured email');
+            return new URL(link);
         }
         await new Promise(resolve => setTimeout(resolve, 250));
     }
@@ -75,29 +75,40 @@ async function readCode(mail, seen) {
         const seen = new Set((await (await fetch(new URL('/api/v1/messages', mail))).json()).messages.map(message => message.ID));
         await page.goto(new URL('/forgot-password', base).href);
         await page.getByLabel('Email', { exact: true }).fill('member@example.test');
-        await page.getByRole('button', { name: 'Send reset code' }).click();
-        await page.waitForURL('**/reset-password');
-        const code = await readCode(mail, seen);
+        await page.getByRole('button', { name: 'Send reset link' }).click();
+        await page.getByRole('status').getByText('If the account is eligible, a reset link will be sent.').waitFor();
+        const link = await readResetLink(mail, seen);
+        assert.ok(link.origin === base.origin && link.pathname === '/reset-password' && !link.search, 'Unexpected reset link target');
         const password = `Browser-R9!${randomBytes(16).toString('hex')}`;
+        const rejectedReset = await context.request.post(new URL('/reset-password', base).href, {
+            form: { token: link.hash.slice('#token='.length), password }, headers: { Origin: base.origin },
+        });
+        assert.equal(rejectedReset.status(), 419);
+        // Open in a fresh browser context, as if the user followed it on a different device.
+        const resetContext = await browser.newContext({ ignoreHTTPSErrors: true });
+        const resetPage = await resetContext.newPage();
         const reset = async () => {
-            await page.getByLabel('Reset code', { exact: true }).fill(code);
-            await page.getByLabel('New password', { exact: true }).fill(password);
-            await page.getByRole('button', { name: 'Reset password', exact: true }).click();
+            const landing = await resetPage.goto(link.href);
+            assert.equal(landing.status(), 200);
+            assert.equal(landing.request().url(), new URL('/reset-password', base).href);
+            await resetPage.getByLabel('New password', { exact: true }).fill(password);
+            assert.ok(!new URL(resetPage.url()).hash, 'Reset fragment was not scrubbed');
+            await resetPage.getByRole('button', { name: 'Reset password', exact: true }).click();
         };
         await reset();
-        await page.waitForURL('**/sign-in');
+        await resetPage.waitForURL('**/sign-in');
         const oldContext = await browser.newContext({ storageState: preResetSession, ignoreHTTPSErrors: true });
         const oldSession = await oldContext.request.get(new URL('/account', base).href, { maxRedirects: 0 });
         assert.equal(oldSession.status(), 303);
         await oldContext.close();
-        await page.goto(new URL('/reset-password', base).href);
         await reset();
-        await page.getByRole('alert').getByText('Invalid or expired code, or invalid password.').waitFor();
+        await resetPage.getByRole('alert').getByText('Invalid or expired link, or invalid password.', { exact: false }).waitFor();
+        await resetContext.close();
         await login('fixture-password');
         await page.getByRole('alert').getByText('Sign-in was not accepted.').waitFor();
         await login(password);
         await page.waitForURL('**/sign-in/two-factor');
-        console.log('HTTPS cookie, TOTP login, Redis → SMTP delivery, password reset, code reuse and session revocation passed.');
+        console.log('HTTPS cookie, TOTP login, Redis → SMTP delivery, password reset, link reuse and session revocation passed.');
     } finally {
         await browser.close();
     }
