@@ -16,7 +16,7 @@ jobs:
           extensions: pdo_sqlite
           coverage: none
       - run: composer validate --strict --no-check-lock
-      - run: composer install --no-interaction --prefer-dist --no-scripts
+      - run: composer install --no-interaction --prefer-dist
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
@@ -25,4 +25,6 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+      - name: Smoke test the first HTTP request
+        run: bash tests/smoke-runtime.sh
       - run: composer test

@@ -9,13 +9,16 @@ Requires PHP 8.4+, Composer 2, Node.js 22 with npm, and a supported database for
 ```sh
 git clone https://github.com/MonkeysCloud/MonkeysLegion-Starter-Inertia.git
 cd MonkeysLegion-Starter-Inertia
-cp .env.example .env
 composer install
 npm ci
 npm run build
 ```
 
-Set your database credentials in `.env` and prepare your application's schema using the [database guide](docs/guides/database.md). Browser sign-in requires an existing account in that database. Run `composer serve` to start the local server on port 8000. Never commit `.env`.
+Composer creates `.env` from `.env.example` if needed and generates separate random values for missing or blank `APP_KEY` and `JWT_SECRET`. Existing non-empty values are kept. If you installed with `--no-scripts` or copied an older `.env`, run `php bin/bootstrap-env.php` before starting the server.
+
+For deployed environments, manage both secrets separately in your deployment configuration. Never commit `.env`.
+
+Set your database credentials in `.env` and prepare your application's schema using the [database guide](docs/guides/database.md). Browser sign-in requires an existing account in that database. Run `composer serve` to start the local server on port 8000.
 
 ## What’s included
 
