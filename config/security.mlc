@@ -79,7 +79,7 @@ security {
     # ── Signed URLs ───────────────────────────────────────────────────────────
     signed_urls {
         # URI prefixes that require a valid signature
-        # Password reset uses a code in the CSRF-protected form, not a signed URL.
+        # Password reset verifies the signed fragment credential on the CSRF-protected POST.
         protected = ["/verify-email", "/unsubscribe/"]
     }
 

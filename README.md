@@ -26,7 +26,9 @@ Set your database credentials in `.env` and prepare your application's schema us
 - Build the frontend before opening the account screens or running PHP tests. Vite generates `public/build/manifest.json`, which the server needs to render those pages.
 - The [optional Playwright smoke tests](tests/Browser/README.md) use a disposable loopback installation.
 
-For email verification or password reset, see the [account-action setup guide](docs/guides/starter-account-actions.md). Test signed-out access, code delivery, and the deployment's security settings before enabling recovery in production.
+To enable browser signup (`/sign-up`), email verification (`/verify-email`), or password reset, follow the [account-action setup guide](docs/guides/starter-account-actions.md). These flows require the account-action migration, a queue worker, and a mail transport.
+
+Browser two-factor setup, recovery-code replacement, and disable are available from `/account`; see the [TOTP setup guide](docs/guides/starter-account-actions.md#browser-two-factor-authentication).
 
 ## Tests and documentation
 
