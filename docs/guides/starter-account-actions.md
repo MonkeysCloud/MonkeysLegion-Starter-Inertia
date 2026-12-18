@@ -2,6 +2,18 @@
 
 Apply `vendor/monkeyscloud/monkeyslegion-auth/migrations/account-actions.sql` alongside your users schema. Configure a real database or Redis queue, a queue worker, and a private mail transport. The default null queue or mail driver does not deliver codes. Production needs shared Auth rate limiting and normal CSRF protection for browser clients; do not exempt cookie-authenticated routes. Test delivery with disposable accounts before enabling the feature.
 
+## Browser signup and email verification
+
+The users table needs a unique `email`, a `name` column (included for new installs), a password hash, and the existing account-action fields. If your schema predates `name`, add it and backfill existing users before deploying. Apply the Auth account-action migration before enabling mail delivery.
+
+1. Open `/sign-up` and submit a name, email, and matching passwords. Signup uses the Auth password policy and does not start an authenticated session. The response does not report whether the address is already registered; duplicate signup does not change credentials.
+2. Open `/verify-email` and enter the code from the email. If mail didn't arrive, request a code there. Requests use the same rate limits as the account-action API. The generic acknowledgement does not guarantee delivery.
+3. A valid code marks the address verified and returns you to `/sign-in`. Expired, incorrect, and reused codes are rejected. Codes are submitted in a CSRF-protected form, never in a URL.
+
+Verification records mailbox ownership; it does not gate the existing sign-in flow or change authorization policy. Configure HTTPS, secure session cookies, shared Auth state, and working queue and mail delivery before offering signup to users.
+
+## Account-action API
+
 All endpoints are POST under `/api/v2/account-actions`:
 
 | Path | Body | Result |

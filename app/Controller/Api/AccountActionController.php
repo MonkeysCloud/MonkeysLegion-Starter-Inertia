@@ -95,7 +95,7 @@ final readonly class AccountActionController
         return self::reply('If the account is eligible, a code will be sent.', 202);
     }
 
-    private function canDeliver(): bool
+    public function canDeliver(): bool
     {
         return class_exists(AccountAction::class)
             && in_array($this->config->getString('queue.default'), ['database', 'redis'], true)
