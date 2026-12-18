@@ -12,6 +12,16 @@ The users table needs a unique `email`, a `name` column (included for new instal
 
 Verification records mailbox ownership; it does not gate the existing sign-in flow or change authorization policy. Configure HTTPS, secure session cookies, shared Auth state, and working queue and mail delivery before offering signup to users.
 
+## Browser two-factor authentication
+
+Apply `database/migrations/totp-enrollment.sql` once, after creating the users table. The flow uses the existing `two_factor_secret`, `token_version`, and nullable `remember_token` columns and the framework encrypter. Configure a stable `APP_KEY`, HTTPS, secure session cookies, and shared Redis Auth state (including rate limiting and TOTP replay protection) before using the feature. The memory Auth state is for local tests only. Do not exempt `/account/two-factor/*` from CSRF protection.
+
+- In `/account`, enter your current password and set up an authenticator. Open the provisioning link or copy the key into a time-based authenticator, then enter its six-digit code within 10 minutes. Setup does not enable TOTP until confirmation succeeds.
+- Save the eight recovery codes when shown. Each can replace an authenticator code once at sign-in. The setup key and recovery codes are rendered in uncached, server-rendered POST responses rather than Inertia page state, and codes are stored only as digests. Do not log these responses or form bodies.
+- Replacing recovery codes or disabling TOTP requires your current password and a fresh authenticator code, not a recovery code. Replacement invalidates all previous recovery codes. Setup, replacement, and disable sign you out and invalidate prior sessions and tokens. A TOTP step used in one operation cannot be reused; wait for the next code if needed.
+
+Schedule pruning of expired `auth_totp_enrollments` rows (`expires_at` is Unix time in seconds), and remove enrollment and recovery rows when deleting accounts. This migration does not import the legacy `two_factor_recovery_codes` JSON field. Existing authenticator secrets remain usable; users with those secrets can generate a new recovery set.
+
 ## Account-action API
 
 All endpoints are POST under `/api/v2/account-actions`:

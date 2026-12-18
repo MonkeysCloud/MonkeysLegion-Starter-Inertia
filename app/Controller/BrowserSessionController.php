@@ -5,6 +5,11 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Controller\Api\AccountActionController;
+use App\Entity\User;
+use App\Service\TotpEnrollment;
+use MonkeysLegion\Auth\Contract\ChallengeReplayStoreInterface;
+use MonkeysLegion\Auth\Contract\RateLimiterInterface;
+use MonkeysLegion\Auth\Contract\TotpReplayStoreInterface;
 use MonkeysLegion\Auth\DTO\AuthResult;
 use MonkeysLegion\Auth\Exception\AuthException;
 use MonkeysLegion\Auth\Exception\RateLimitExceededException;
@@ -26,6 +31,7 @@ use Psr\Http\Message\ServerRequestInterface;
 final readonly class BrowserSessionController
 {
     private const string CHALLENGE = 'starter.browser_2fa';
+    private const string TOTP_SETUP = 'starter.totp_setup';
     private const string EMAIL_NOTICE = 'If the account is eligible, a verification code will be sent.';
 
     public function __construct(
@@ -35,6 +41,9 @@ final readonly class BrowserSessionController
         private Inertia $inertia,
         private ViteManifest $vite,
         private ?AccountActionController $actions = null,
+        private ?TotpEnrollment $totp = null,
+        private ?RateLimiterInterface $limiter = null,
+        private ?ChallengeReplayStoreInterface $replay = null,
     ) {}
 
     #[Route('GET', '/sign-in', name: 'browser.sign-in')]
@@ -57,6 +66,7 @@ final readonly class BrowserSessionController
         $email = is_array($body) ? ($body['email'] ?? null) : null;
         $password = is_array($body) ? ($body['password'] ?? null) : null;
         $session->forget(self::CHALLENGE);
+        $session->forget(self::TOTP_SETUP);
         if (!is_string($email) || strlen($email) > 254 || !filter_var(trim($email), FILTER_VALIDATE_EMAIL)
             || !is_string($password) || $password === '' || strlen($password) > 72) {
             return $this->view($request, $session, 'sign-in', 'Invalid credentials.', 422);
@@ -94,10 +104,10 @@ final readonly class BrowserSessionController
         $body = $request->getParsedBody();
         $code = is_array($body) ? ($body['code'] ?? null) : null;
         if (!is_string($code) || strlen($code) > 128 || trim($code) === '') {
-            return $this->view($request, $session, 'two-factor', 'Enter an authenticator code.', 422);
+            return $this->view($request, $session, 'two-factor', 'Enter an authenticator or recovery code.', 422);
         }
         try {
-            return $this->complete($request, $session, $this->auth->verify2FA($challenge, $code));
+            return $this->complete($request, $session, $this->auth->verify2FA($challenge, trim($code)));
         } catch (AuthException) {
             return $this->view($request, $session, 'two-factor', 'The code was not accepted. Restart sign-in if it expired.', 401);
         }
@@ -110,9 +120,120 @@ final readonly class BrowserSessionController
         if ($session === null) {
             return self::unavailable();
         }
-        // This starter does not issue or accept remember-me browser credentials.
-        $user = $this->guard()->authenticate($request->withCookieParams([]));
-        return $user === null ? self::redirect('/sign-in') : $this->view($request, $session, 'account');
+        $user = $this->browserUser($request);
+        return $user === null ? self::redirect('/sign-in') : $this->view($request, $session, 'account',
+            extra: ['totpEnabled' => $user->hasTwoFactorEnabled(), 'totpAvailable' => $this->totpAvailable()]);
+    }
+
+    #[Route('POST', '/account/two-factor/begin', name: 'browser.totp.begin')]
+    public function beginTotp(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->manageTotp($request, 'begin');
+    }
+
+    #[Route('POST', '/account/two-factor/confirm', name: 'browser.totp.confirm')]
+    public function confirmTotp(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->manageTotp($request, 'confirm');
+    }
+
+    #[Route('POST', '/account/two-factor/recovery-codes', name: 'browser.totp.recovery')]
+    public function regenerateRecoveryCodes(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->manageTotp($request, 'regenerate');
+    }
+
+    #[Route('POST', '/account/two-factor/disable', name: 'browser.totp.disable')]
+    public function disableTotp(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->manageTotp($request, 'disable');
+    }
+
+    private function manageTotp(ServerRequestInterface $request, string $operation): ResponseInterface
+    {
+        $session = $this->session($request);
+        if ($session === null) {
+            return self::unavailable();
+        }
+        $user = $this->browserUser($request);
+        if ($user === null) {
+            return self::redirect('/sign-in');
+        }
+        if ($this->totp === null || $this->limiter === null || !$this->replay instanceof TotpReplayStoreInterface) {
+            return $this->accountError($request, $session, $user, 'Two-factor management is unavailable.', 503);
+        }
+        $id = $user->id;
+        $version = $user->getTokenVersion();
+        if (!$this->limiter->attempt('browser-totp-enroll:' . $id, 10, 600)) {
+            return $this->accountError($request, $session, $user, 'Too many requests. Try again later.', 429);
+        }
+        $data = $request->getParsedBody();
+        $password = is_array($data) && is_string($data['password'] ?? null) ? $data['password'] : '';
+        $code = is_array($data) && is_string($data['code'] ?? null) ? trim($data['code']) : '';
+        if ($operation === 'begin') {
+            $setup = $this->totp->begin($id, $version, $password);
+            if ($setup !== null) {
+                // Keep the pending token server-side and this secret out of Inertia history state.
+                $session->set(self::TOTP_SETUP, $setup['setup_token']);
+                return $this->totpPage($session, provisioningUri: $setup['provisioning_uri']);
+            }
+        } elseif ($operation === 'confirm') {
+            $token = $session->get(self::TOTP_SETUP);
+            if (is_string($token)) {
+                $codes = $this->totp->confirm($id, $version, $token, $code, $this->replay);
+                if ($codes !== null) {
+                    return $this->finishTotpChange($session, $codes);
+                }
+                return $this->totpPage($session, error: 'Invalid or expired authenticator code. Restart setup if it expired.');
+            }
+        } else {
+            $codes = $this->totp->manage($id, $version, $password, $code, $operation === 'disable', $this->replay);
+            if ($codes !== null) {
+                return $this->finishTotpChange($session, $codes);
+            }
+        }
+        return $this->accountError($request, $session, $user, 'Two-factor action could not be completed.', 422);
+    }
+
+    private function totpAvailable(): bool
+    {
+        return $this->totp !== null && $this->limiter !== null && $this->replay instanceof TotpReplayStoreInterface;
+    }
+
+    private function browserUser(ServerRequestInterface $request): ?User
+    {
+        // Do not use bearer credentials or remember-me for browser account mutations.
+        $guard = $this->guard();
+        $guard->reset();
+        $user = $guard->authenticate($request->withCookieParams([]));
+        return $user instanceof User ? $user : null;
+    }
+
+    private function accountError(ServerRequestInterface $request, SessionInterface $session, User $user, string $error, int $status): ResponseInterface
+    {
+        return $this->view($request, $session, 'account', $error, $status,
+            extra: ['totpEnabled' => $user->hasTwoFactorEnabled(), 'totpAvailable' => $this->totpAvailable()]);
+    }
+
+    /** @param list<string> $codes */
+    private function finishTotpChange(SessionInterface $session, array $codes): ResponseInterface
+    {
+        // The database also revokes every previous session, challenge and token version.
+        $session->invalidate();
+        $this->guard()->reset();
+        $session->regenerateToken();
+        return $codes === [] ? self::redirect('/sign-in') : $this->totpPage($session, codes: $codes);
+    }
+
+    /** @param list<string> $codes */
+    private function totpPage(SessionInterface $session, string $provisioningUri = '', string $error = '', array $codes = []): ResponseInterface
+    {
+        parse_str((string) parse_url($provisioningUri, PHP_URL_QUERY), $params);
+        return Response::html($this->renderer->render('auth.totp', [
+            'csrf' => $session->token(), 'uri' => $provisioningUri, 'key' => $params['secret'] ?? '',
+            'error' => $error, 'codes' => $codes,
+        ]), $error === '' ? 200 : 422)->withHeader('Cache-Control', 'private, no-store')
+            ->withHeader('Referrer-Policy', 'no-referrer');
     }
 
     #[Route('POST', '/sign-out', name: 'browser.sign-out')]
@@ -124,6 +245,7 @@ final readonly class BrowserSessionController
         }
         $this->guard()->logout();
         $session->forget(self::CHALLENGE);
+        $session->forget(self::TOTP_SETUP);
         $session->regenerateToken();
         return self::redirect('/sign-in');
     }
@@ -261,6 +383,7 @@ final readonly class BrowserSessionController
         }
         if ($status === 200 && $reset) {
             $session->forget(self::CHALLENGE);
+            $session->forget(self::TOTP_SETUP);
             $session->regenerateToken();
             return self::redirect('/sign-in');
         }
@@ -278,6 +401,7 @@ final readonly class BrowserSessionController
         }
         $this->guard()->login($result->user);
         $session->forget(self::CHALLENGE);
+        $session->forget(self::TOTP_SETUP);
         $session->regenerateToken();
         return self::redirect('/account');
     }
@@ -298,11 +422,12 @@ final readonly class BrowserSessionController
         return $guard;
     }
 
-    private function view(ServerRequestInterface $request, SessionInterface $session, string $screen, string $error = '', int $status = 200, string $notice = ''): ResponseInterface
+    /** @param array<string, mixed> $extra */
+    private function view(ServerRequestInterface $request, SessionInterface $session, string $screen, string $error = '', int $status = 200, string $notice = '', array $extra = []): ResponseInterface
     {
         $page = $this->inertia->render('Auth/BrowserSession', [
             'screen' => $screen, 'csrf' => $session->token(), 'error' => $error, 'notice' => $notice,
-        ])->toResponse($request->withHeader('X-Inertia', 'true'));
+        ] + $extra)->toResponse($request->withHeader('X-Inertia', 'true'));
         if (!$request->hasHeader('X-Inertia')) {
             $nonce = $request->getAttribute('csp_nonce');
             $script = $this->vite->getAsset('resources/js/app.tsx');
@@ -315,7 +440,7 @@ final readonly class BrowserSessionController
                 'script' => '/build/' . $script,
             ]), $status)->withHeader('Vary', 'X-Inertia');
         }
-        return $page->withHeader('Cache-Control', 'private, no-store');
+        return $page->withStatus($status)->withHeader('Cache-Control', 'private, no-store');
     }
 
     private static function redirect(string $path): Response

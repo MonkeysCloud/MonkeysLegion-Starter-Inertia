@@ -183,14 +183,35 @@ class User implements
         return $secret;
     }
 
+    /** @var list<string> */
+    private array $recoverySnapshot = [];
+
     public function getRecoveryCodes(): array
     {
-        return [];
+        $stmt = $this->recoveryConnection()->prepare('SELECT digest FROM auth_totp_recovery_codes WHERE user_id = ?');
+        $stmt->execute([$this->id]);
+        return $this->recoverySnapshot = $stmt->fetchAll(\PDO::FETCH_COLUMN);
     }
 
     public function setRecoveryCodes(array $codes): void
     {
-        throw new \LogicException('Recovery codes are not enabled in this browser starter.');
+        // The Auth contract supplies the remaining digests. Delete only the single
+        // claimed digest, never overwrite another request's changes to the set.
+        $removed = array_values(array_diff($this->recoverySnapshot, $codes));
+        $this->recoverySnapshot = [];
+        if (count($removed) !== 1) {
+            throw new \MonkeysLegion\Auth\Exception\TwoFactorInvalidException();
+        }
+        $stmt = $this->recoveryConnection()->prepare('DELETE FROM auth_totp_recovery_codes WHERE user_id = ? AND digest = ? AND EXISTS (SELECT 1 FROM users WHERE id = ? AND token_version = ?)');
+        $stmt->execute([$this->id, $removed[0], $this->id, $this->token_version]);
+        if ($stmt->rowCount() !== 1) {
+            throw new \MonkeysLegion\Auth\Exception\TwoFactorInvalidException();
+        }
+    }
+
+    private function recoveryConnection(): \PDO
+    {
+        return \MonkeysLegion\DI\Container::instance()->get(\MonkeysLegion\Database\Contracts\ConnectionInterface::class)->pdo();
     }
 
     // ── HasRolesInterface ──────────────────────────────────────

@@ -48,7 +48,7 @@ async function readCode(mail, seen) {
             await page.getByRole('button', { name: 'Sign in', exact: true }).click();
         };
         const submitCode = async code => {
-            await page.getByLabel('Authenticator code', { exact: true }).fill(code);
+            await page.getByLabel('Authenticator or recovery code', { exact: true }).fill(code);
             await page.getByRole('button', { name: 'Verify code' }).click();
         };
         const landing = await page.goto(new URL('/sign-in', base).href);

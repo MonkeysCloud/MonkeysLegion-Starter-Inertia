@@ -28,6 +28,8 @@ Set your database credentials in `.env` and prepare your application's schema us
 
 To enable browser signup (`/sign-up`), email verification (`/verify-email`), or password reset, follow the [account-action setup guide](docs/guides/starter-account-actions.md). These flows require the account-action migration, a queue worker, and a mail transport.
 
+Browser two-factor setup, recovery-code replacement, and disable are available from `/account`; see the [TOTP setup guide](docs/guides/starter-account-actions.md#browser-two-factor-authentication).
+
 ## Tests and documentation
 
 Run `composer test` with PDO SQLite enabled for SQLite tests. See the [framework guides](docs/index.md) and [security reporting policy](SECURITY.md). This project is [MIT licensed](LICENSE).

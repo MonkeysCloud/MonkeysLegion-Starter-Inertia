@@ -5,9 +5,11 @@ type Props = {
     csrf: string;
     error: string;
     notice: string;
+    totpEnabled?: boolean;
+    totpAvailable?: boolean;
 };
 
-export default function BrowserSession({ screen, csrf, error, notice }: Props) {
+export default function BrowserSession({ screen, csrf, error, notice, totpEnabled, totpAvailable }: Props) {
     const title = { account: 'Your account', 'two-factor': 'Authenticator verification', 'sign-in': 'Sign in',
         'forgot-password': 'Request a password reset', 'reset-password': 'Reset password',
         'sign-up': 'Create an account', 'verify-email': 'Verify your email' }[screen];
@@ -40,12 +42,32 @@ export default function BrowserSession({ screen, csrf, error, notice }: Props) {
                 <input id="verification-email" name="email" type="email" autoComplete="email" maxLength={254} required />
                 <button type="submit">Send verification code</button>
             </form>
-        </> : screen === 'account' ? <form method="post" action="/sign-out">
+        </> : screen === 'account' ? <>
+            <section aria-label="Two-factor authentication">
+                <h2>Two-factor authentication</h2>
+                <p>{totpEnabled ? 'Enabled' : 'Not enabled'}</p>
+                {!totpAvailable ? <p>Two-factor management is unavailable.</p> : totpEnabled ?
+                    (['recovery-codes', 'disable'] as const).map(action => <form key={action} method="post" action={`/account/two-factor/${action}`}>
+                        <input type="hidden" name="_csrf" value={csrf} />
+                        <label htmlFor={`${action}-password`}>Current password</label>
+                        <input id={`${action}-password`} name="password" type="password" autoComplete="current-password" maxLength={72} required />
+                        <label htmlFor={`${action}-code`}>Authenticator code</label>
+                        <input id={`${action}-code`} name="code" inputMode="numeric" pattern="[0-9]{6}" autoComplete="one-time-code" required />
+                        <button type="submit">{action === 'disable' ? 'Disable two-factor authentication' : 'Replace recovery codes'}</button>
+                    </form>) : <form method="post" action="/account/two-factor/begin">
+                        <input type="hidden" name="_csrf" value={csrf} />
+                        <label htmlFor="setup-password">Current password</label>
+                        <input id="setup-password" name="password" type="password" autoComplete="current-password" maxLength={72} required />
+                        <button type="submit">Set up an authenticator</button>
+                    </form>}
+            </section>
+            <form method="post" action="/sign-out">
+                <input type="hidden" name="_csrf" value={csrf} />
+                <button type="submit">Sign out</button>
+            </form>
+        </> : screen === 'two-factor' ? <form method="post" action="/sign-in/two-factor">
             <input type="hidden" name="_csrf" value={csrf} />
-            <button type="submit">Sign out</button>
-        </form> : screen === 'two-factor' ? <form method="post" action="/sign-in/two-factor">
-            <input type="hidden" name="_csrf" value={csrf} />
-            <label htmlFor="code">Authenticator code</label>
+            <label htmlFor="code">Authenticator or recovery code</label>
             <input id="code" name="code" autoComplete="one-time-code" maxLength={128} required />
             <button type="submit">Verify code</button>
         </form> : screen === 'forgot-password' ? <form method="post" action="/forgot-password">
