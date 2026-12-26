@@ -4,7 +4,8 @@ permissions:
   contents: read
 jobs:
   php:
-    runs-on: ubuntu-latest
+    # Playwright 1.60 supports Noble; ubuntu-latest may move ahead of it.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         php: ['8.4', '8.5']
