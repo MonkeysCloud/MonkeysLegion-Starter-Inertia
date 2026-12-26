@@ -4,6 +4,7 @@ set -euo pipefail
 
 # Exercise the generated .env rather than a secret injected into the server.
 unset APP_KEY JWT_SECRET APP_ENV PHP_CLI_SERVER_WORKERS
+export PASSKEYS_ENABLED=false
 address="127.0.0.1:${SMOKE_PORT:-18080}"
 server_log=$(mktemp)
 php -S "$address" -t public server.php > "$server_log" 2>&1 &
@@ -30,3 +31,9 @@ if [[ "$status" != 200 ]]; then
     exit 1
 fi
 echo 'First GET / returned HTTP 200.'
+
+status=$(curl --noproxy '*' --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' "http://$address/sign-in/passkey")
+if [[ "$status" != 404 ]]; then
+    echo "Expected disabled passkey route to return HTTP 404, got $status." >&2
+    exit 1
+fi

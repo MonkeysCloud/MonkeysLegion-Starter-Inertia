@@ -11,9 +11,10 @@ type Props = {
     totpEnabled?: boolean;
     totpAvailable?: boolean;
     devices?: Device[];
+    passkeysEnabled?: boolean;
 };
 
-export default function BrowserSession({ screen, csrf, error, notice, totpEnabled, totpAvailable, devices = [] }: Props) {
+export default function BrowserSession({ screen, csrf, error, notice, totpEnabled, totpAvailable, devices = [], passkeysEnabled = false }: Props) {
     const title = { account: 'Your account', 'two-factor': 'Authenticator verification', 'sign-in': 'Sign in',
         'forgot-password': 'Request a password reset', 'reset-password': 'Reset password',
         'sign-up': 'Create an account', 'verify-email': 'Verify your email' }[screen];
@@ -86,6 +87,7 @@ export default function BrowserSession({ screen, csrf, error, notice, totpEnable
                 <input type="hidden" name="_csrf" value={csrf} />
                 <button type="submit">Sign out</button>
             </form>
+            {passkeysEnabled && !totpEnabled && <p><a href="/account/passkeys">Manage passkeys</a></p>}
             <p><a href="/account/delete">Delete your account</a></p>
         </> : screen === 'two-factor' ? <form method="post" action="/sign-in/two-factor">
             <input type="hidden" name="_csrf" value={csrf} />
@@ -107,6 +109,7 @@ export default function BrowserSession({ screen, csrf, error, notice, totpEnable
             <button type="submit">Sign in</button>
         </form>}
         {screen === 'sign-in' && <nav aria-label="Account help">
+            {passkeysEnabled && <p><a href="/sign-in/passkey">Sign in with a passkey</a></p>}
             <p><a href="/sign-up">Create an account</a></p>
             <p><a href="/verify-email">Verify your email</a></p>
             <p><a href="/forgot-password">Forgot password?</a></p>

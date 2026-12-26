@@ -28,6 +28,8 @@ Set your database credentials in `.env` and prepare your application's schema us
 
 To enable browser signup (`/sign-up`), email verification (`/verify-email`), or password reset, follow the [account-action setup guide](docs/guides/starter-account-actions.md). These flows require the account-action migration, a queue worker, and a mail transport.
 
+Browser passkeys are off by default. See the [passkey guide](docs/guides/durable-passkeys-local.md) for the optional SQLite/MySQL schema, HTTPS configuration, and browser verification. Passkeys do not replace password-plus-TOTP for accounts with TOTP enabled.
+
 Browser two-factor setup, recovery-code replacement, and disable are available from `/account`; see the [TOTP setup guide](docs/guides/starter-account-actions.md#browser-two-factor-authentication).
 
 ## Tests and documentation
