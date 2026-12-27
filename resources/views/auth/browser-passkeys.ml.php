@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Passkeys — MonkeysLegion</title>
-    <script src="/assets/browser-passkeys.js" defer></script>
+    <script nonce="{{ $nonce }}" src="/assets/browser-passkeys.js" defer></script>
 </head>
 <body>
 <main>

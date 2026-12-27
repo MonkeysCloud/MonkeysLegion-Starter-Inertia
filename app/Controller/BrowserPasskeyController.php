@@ -58,8 +58,10 @@ final readonly class BrowserPasskeyController
                 $credentials[] = ['id' => self::encode($credential->credentialId), 'created' => gmdate('Y-m-d H:i', $credential->createdAt) . ' UTC'];
             }
         }
+        $nonce = $request->getAttribute('csp_nonce');
         return self::privateResponse(Response::html($this->renderer->render('auth.browser-passkeys', [
             'manage' => $manage, 'eligible' => $eligible, 'csrf' => $session->token(), 'credentials' => $credentials,
+            'nonce' => is_string($nonce) ? $nonce : '',
         ])));
     }
 

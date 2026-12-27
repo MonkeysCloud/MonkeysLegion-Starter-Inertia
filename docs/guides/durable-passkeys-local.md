@@ -30,14 +30,14 @@ The tests assert that failed proof and rejected account deletion preserve data, 
 
 ## Inertia HTTPS acceptance
 
-Build the Inertia assets with `npm ci && npm run build`. Install Playwright and its Chromium or set `ML_PLAYWRIGHT_MODULE` and `ML_CHROMIUM_PATH` to existing installations. The MySQL variant also requires Docker and `pdo_mysql`.
+Build the Inertia assets with `npm ci && npm run build`. Install Playwright and its Chromium or set `ML_PLAYWRIGHT_MODULE` and `ML_CHROMIUM_PATH` to existing installations. Both variants require `ext-redis` and Docker for the disposable Redis instance. The MySQL variant also requires `pdo_mysql`.
 
 ```sh
 python3 tests/Browser/run-passkeys-inertia.py --database sqlite
 python3 tests/Browser/run-passkeys-inertia.py --database mysql
 ```
 
-This runs the real Inertia routes and UI with a disposable SQLite file or Docker-managed MySQL 8.4 instance, self-signed loopback TLS, and Chromium. Both runs apply the optional schema to a populated starter without stock verifier tables and check that existing account and browser-session rows remain unchanged. The browser also obtains a real assertion, waits for a separate connection to commit the TOTP account transition, and verifies that finish cannot start a session. Verified accounts without TOTP can enroll or remove passkeys after password proof and can sign in with an assertion that requires authenticator user verification. Accounts with TOTP retain the existing password-plus-TOTP flow; passkeys do not replace either factor for those accounts. A successful passkey sign-in rotates the browser session and rechecks current account policy and the credential under the session-write transaction.
+This runs the real Inertia routes and UI in a disposable application copy with production CSP enforced, a disposable SQLite file or Docker-managed MySQL 8.4 instance, self-signed loopback TLS, and Chromium. Both runs apply the optional schema to a populated starter without stock verifier tables and check that existing account and browser-session rows remain unchanged. The browser also obtains a real assertion, waits for a separate connection to commit the TOTP account transition, and verifies that finish cannot start a session. Verified accounts without TOTP can enroll or remove passkeys after password proof and can sign in with an assertion that requires authenticator user verification. Accounts with TOTP retain the existing password-plus-TOTP flow; passkeys do not replace either factor for those accounts. A successful passkey sign-in rotates the browser session and rechecks current account policy and the credential under the session-write transaction.
 
 ## Release work remaining
 

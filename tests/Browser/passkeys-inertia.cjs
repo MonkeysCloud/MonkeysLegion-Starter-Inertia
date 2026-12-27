@@ -28,7 +28,19 @@ async function main() {
         await page.getByLabel('Password').fill(password);
         await click('Sign in');
         await wait('/account');
-        await page.getByRole('link', { name: 'Manage passkeys' }).click();
+        async function openPasskeyPage(route, linkName) {
+            const navigation = page.waitForResponse(response => response.url() === url(route)
+                && response.request().isNavigationRequest());
+            await page.getByRole('link', { name: linkName }).click();
+            const response = await navigation;
+            assert.equal(response.status(), 200);
+            const policy = await response.headerValue('content-security-policy');
+            const scripts = policy?.split(';').map(part => part.trim()).find(part => part.startsWith('script-src '));
+            assert.ok(scripts?.includes("'strict-dynamic'"), 'Passkey page must enforce production script CSP');
+            const nonce = await page.locator('script[src="/assets/browser-passkeys.js"]').evaluate(script => script.nonce);
+            assert.ok(nonce && scripts.includes(`'nonce-${nonce}'`), 'Passkey script must use the response CSP nonce');
+        }
+        await openPasskeyPage('/account/passkeys', 'Manage passkeys');
         const management = page.locator('form[data-passkey=enroll]');
         const entries = page.locator('form[data-passkey=remove]');
         await management.waitFor();
@@ -62,7 +74,7 @@ async function main() {
         await go('/account');
         await click('Sign out');
         await wait('/sign-in');
-        await page.getByRole('link', { name: 'Sign in with a passkey' }).click();
+        await openPasskeyPage('/sign-in/passkey', 'Sign in with a passkey');
         await page.getByLabel('Email').fill(email);
         const before = (await context.cookies(base.origin)).find(cookie => cookie.name === '__Host-session');
         assert.ok(before?.httpOnly && before.secure);

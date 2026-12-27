@@ -6,6 +6,7 @@ from contextlib import ExitStack
 import os
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import ssl
 import subprocess
@@ -32,6 +33,17 @@ def database_config(root, engine, stack):
 
 
 def run(root, proxy, engine):
+    # Production compiles configuration containing fixture URLs. Never read or
+    # overwrite the checkout's cache, sessions, or local environment file.
+    app = root / 'app'
+    app.mkdir()
+    for name in ('app', 'config', 'database', 'public', 'resources', 'src', 'tests', 'vendor'):
+        shutil.copytree(REPO / name, app / name)
+    for name in ('bootstrap.php', 'composer.json', 'server.php'):
+        shutil.copy2(REPO / name, app / name)
+    (app / 'var').mkdir()
+    (app / 'storage').mkdir()
+
     with socket.socket() as public, socket.socket() as upstream:
         for listener in (public, upstream):
             listener.bind(('127.0.0.1', 0))
@@ -40,17 +52,25 @@ def run(root, proxy, engine):
     cert, key = root / 'cert.pem', root / 'key.pem'
     subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost',
                     '-keyout', str(key), '-out', str(cert)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    env = dict(os.environ, APP_ENV='testing', APP_DEBUG='false', APP_URL=origin, APP_KEY='base64:' + base64.b64encode(os.urandom(32)).decode(),
+    env = dict(os.environ, APP_ENV='production', APP_DEBUG='false', CSP_ENABLED='true', APP_URL=origin, APP_KEY='base64:' + base64.b64encode(os.urandom(32)).decode(),
                JWT_SECRET=secrets.token_hex(32), SESSION_DRIVER='file',
                SESSION_COOKIE_NAME='__Host-session', SESSION_COOKIE_SECURE='true', PASSKEYS_ENABLED='true', PASSKEYS_RP_ID='localhost',
                PASSKEYS_ORIGIN=origin, PASSKEYS_RP_NAME='Inertia Fixture', PASSKEYS_TENANT_ID='local', ML_BROWSER_URL=origin)
     with ExitStack() as stack:
-        env.update(database_config(root, engine, stack), ML_INERTIA_FIXTURE_DIR=str(root))
-        subprocess.run(['php', 'tests/Browser/passkeys-inertia-db.php', 'initialize'], cwd=REPO, env=env, check=True, timeout=65)
+        # Production auth must use the real shared store, not testing defaults.
+        redis = 'ml-inertia-passkeys-redis-' + secrets.token_hex(6)
+        subprocess.run(['docker', 'run', '--rm', '-d', '--name', redis, '-p', '127.0.0.1::6379',
+                        'redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe',
+                        'redis-server', '--save', ''], check=True, stdout=subprocess.DEVNULL, timeout=120)
+        stack.callback(subprocess.run, ['docker', 'rm', '-f', redis], stdout=subprocess.DEVNULL, check=True, timeout=20)
+        redis_port = subprocess.check_output(['docker', 'port', redis, '6379/tcp'], text=True).strip().rsplit(':', 1)[1]
+        env.update(database_config(root, engine, stack), ML_INERTIA_FIXTURE_DIR=str(root),
+                   REDIS_HOST='127.0.0.1', REDIS_PORT=redis_port, REDIS_PASSWORD='', QUEUE_DEFAULT='null')
+        subprocess.run(['php', 'tests/Browser/passkeys-inertia-db.php', 'initialize'], cwd=app, env=env, check=True, timeout=65)
 
         def start(name, *args):
             log = stack.enter_context((root / f'{name}.log').open('wb'))
-            process = subprocess.Popen(args, cwd=REPO, env=env, stdout=log, stderr=log)
+            process = subprocess.Popen(args, cwd=app, env=env, stdout=log, stderr=log)
 
             def stop():
                 if process.poll() is None:
@@ -76,7 +96,7 @@ def run(root, proxy, engine):
                 time.sleep(.2)
         else:
             raise RuntimeError('Inertia did not become ready over loopback TLS')
-        subprocess.run(['node', 'tests/Browser/passkeys-inertia.cjs'], cwd=REPO, env=env, check=True, timeout=65)
+        subprocess.run(['node', 'tests/Browser/passkeys-inertia.cjs'], cwd=app, env=env, check=True, timeout=65)
 
 
 if __name__ == '__main__':
