@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Controller\Api\AccountActionController;
+use App\Dto\PreviewDemoRequest;
 use App\Entity\User;
+use App\Middleware\ValidationPreviewDemo;
 use App\Service\BrowserIdentity;
 use App\Service\BrowserSessions;
 use App\Service\TotpEnrollment;
@@ -46,6 +48,7 @@ final readonly class BrowserSessionController
         private ?RateLimiterInterface $limiter = null,
         private ?ChallengeReplayStoreInterface $replay = null,
         private ?\App\Service\BrowserPasskeys $passkeys = null,
+        private ?ValidationPreviewDemo $previewDemo = null,
     ) {}
 
     #[Route('GET', '/sign-in', name: 'browser.sign-in')]
@@ -131,6 +134,24 @@ final readonly class BrowserSessionController
         }
         return $this->view($request, $session, 'account',
             extra: $this->accountProps($session, $user));
+    }
+
+    #[Route(
+        'POST',
+        '/account/validation-preview-demo',
+        name: 'browser.validation-preview-demo',
+        middleware: [ValidationPreviewDemo::class],
+    )]
+    public function savePreviewDemo(ServerRequestInterface $request): ResponseInterface
+    {
+        $session = $this->session($request);
+        $dto = $request->getAttribute('dto');
+        if ($session === null || !$dto instanceof PreviewDemoRequest) {
+            return self::unavailable();
+        }
+        $saved = ['label' => $dto->label, 'quantity' => $dto->quantity, 'includeNote' => $dto->includeNote];
+        $session->set('starter.validation_preview_demo', $saved);
+        return Response::json(['saved' => $saved]);
     }
 
     #[Route('POST', '/account/sessions/revoke', name: 'browser.sessions.revoke')]
@@ -234,8 +255,14 @@ final readonly class BrowserSessionController
     /** @return array<string, mixed> */
     private function accountProps(SessionInterface $session, User $user): array
     {
-        return ['totpEnabled' => $user->hasTwoFactorEnabled(), 'totpAvailable' => $this->totpAvailable(),
+        $props = ['totpEnabled' => $user->hasTwoFactorEnabled(), 'totpAvailable' => $this->totpAvailable(),
             'devices' => $this->devices->active($session, $user)];
+        if ($this->previewDemo?->enabled()) {
+            $props['validationPreviewDemo'] = [
+                'saved' => $session->get('starter.validation_preview_demo'),
+            ];
+        }
+        return $props;
     }
 
     private function accountError(ServerRequestInterface $request, SessionInterface $session, User $user, string $error, int $status): ResponseInterface

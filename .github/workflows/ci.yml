@@ -25,6 +25,7 @@ jobs:
       - name: Build Inertia assets for browser session tests
         run: |
           npm ci --no-audit --no-fund
+          npm test
           npm run build
       - name: Smoke test the first HTTP request
         run: bash tests/smoke-runtime.sh

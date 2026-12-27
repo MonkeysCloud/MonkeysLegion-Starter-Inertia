@@ -1,0 +1,4 @@
+# This example requires released MonkeysLegion Validation 2.3.0 or newer (2.x).
+validation_preview_demo {
+    enabled = ${VALIDATION_PREVIEW_DEMO_ENABLED:false}
+}
