@@ -18,7 +18,19 @@ async function main() {
             protocol: 'ctap2', transport: 'internal', hasUserVerification: true, isUserVerified: true,
             automaticPresenceSimulation: true } });
         const url = route => new URL(route, base).href;
-        const go = route => page.goto(url(route));
+        async function go(route) {
+            // Docker networking can settle after the HTTPS readiness probe on CI.
+            // Retry only read-only navigations interrupted by Chromium's network-change error.
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    return await page.goto(url(route));
+                } catch (error) {
+                    if (attempt === 2 || !String(error).includes('net::ERR_NETWORK_CHANGED')) throw error;
+                    console.warn(`Chromium network changed while loading ${route}; retrying GET`);
+                    await new Promise(resolve => setTimeout(resolve, 500));
+                }
+            }
+        }
         const click = name => page.getByRole('button', { name, exact: true }).click();
         const wait = route => page.waitForURL(url(route));
         const email = 'member@example.test';
@@ -29,10 +41,13 @@ async function main() {
         await click('Sign in');
         await wait('/account');
         async function openPasskeyPage(route, linkName) {
-            const navigation = page.waitForResponse(response => response.url() === url(route)
-                && response.request().isNavigationRequest());
-            await page.getByRole('link', { name: linkName }).click();
-            const response = await navigation;
+            const link = page.getByRole('link', { name: linkName });
+            await link.waitFor({ state: 'visible' });
+            const href = await link.getAttribute('href');
+            assert.equal(href, route, `${linkName} must link to the passkey page`);
+            // Use the document response directly instead of racing a click against a response listener.
+            const response = await go(href);
+            assert.equal(response?.url(), url(route), 'Passkey page unexpectedly redirected');
             assert.equal(response.status(), 200);
             const policy = await response.headerValue('content-security-policy');
             const scripts = policy?.split(';').map(part => part.trim()).find(part => part.startsWith('script-src '));
