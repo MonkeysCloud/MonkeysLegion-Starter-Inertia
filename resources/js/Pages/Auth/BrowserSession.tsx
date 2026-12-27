@@ -1,5 +1,6 @@
 import { Head } from '@inertiajs/react';
 import PasswordResetForm from '../../Components/PasswordResetForm';
+import ValidationPreviewDemo, { type DemoValues } from '../../Components/ValidationPreviewDemo';
 
 type Device = { id: string; label: string; lastSeenAt: number; current: boolean };
 
@@ -12,9 +13,10 @@ type Props = {
     totpAvailable?: boolean;
     devices?: Device[];
     passkeysEnabled?: boolean;
+    validationPreviewDemo?: { saved: DemoValues | null };
 };
 
-export default function BrowserSession({ screen, csrf, error, notice, totpEnabled, totpAvailable, devices = [], passkeysEnabled = false }: Props) {
+export default function BrowserSession({ screen, csrf, error, notice, totpEnabled, totpAvailable, devices = [], passkeysEnabled = false, validationPreviewDemo }: Props) {
     const title = { account: 'Your account', 'two-factor': 'Authenticator verification', 'sign-in': 'Sign in',
         'forgot-password': 'Request a password reset', 'reset-password': 'Reset password',
         'sign-up': 'Create an account', 'verify-email': 'Verify your email' }[screen];
@@ -116,5 +118,7 @@ export default function BrowserSession({ screen, csrf, error, notice, totpEnable
         </nav>}
         {screen === 'sign-up' && <p><a href="/verify-email">Already have a verification code?</a></p>}
         {screen !== 'sign-in' && screen !== 'account' && <p><a href="/sign-in">Back to sign in</a></p>}
+        {screen === 'account' && validationPreviewDemo &&
+            <ValidationPreviewDemo key={csrf} csrf={csrf} saved={validationPreviewDemo.saved} />}
     </main>;
 }
