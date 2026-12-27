@@ -1,0 +1,8 @@
+# Opt-in. Requires the durable verifier and the owner-scoped migration.
+passkeys {
+    enabled   = ${PASSKEYS_ENABLED:false}
+    rp_id     = ${PASSKEYS_RP_ID:""}
+    rp_name   = ${PASSKEYS_RP_NAME:""}
+    origin    = ${PASSKEYS_ORIGIN:""}
+    tenant_id = ${PASSKEYS_TENANT_ID:""}
+}

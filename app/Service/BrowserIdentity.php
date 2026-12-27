@@ -39,7 +39,8 @@ final readonly class BrowserIdentity
         return $user;
     }
 
-    public function login(ServerRequestInterface $request, SessionInterface $session, User $user): bool
+    /** @param (\Closure(\PDO, array): bool)|null $check */
+    public function login(ServerRequestInterface $request, SessionInterface $session, User $user, ?\Closure $check = null): bool
     {
         if (!$session->isStarted || !$user->isVerified) {
             return false;
@@ -47,7 +48,7 @@ final readonly class BrowserIdentity
         $this->sessions->close($session);
         $this->guard()->login($user);
         try {
-            if ($this->sessions->open($session, $user, $request->getHeaderLine('User-Agent'))) {
+            if ($this->sessions->open($session, $user, $request->getHeaderLine('User-Agent'), $check)) {
                 $session->regenerateToken();
                 return true;
             }

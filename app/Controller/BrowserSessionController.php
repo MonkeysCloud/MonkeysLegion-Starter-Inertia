@@ -30,8 +30,8 @@ use Psr\Http\Message\ServerRequestInterface;
 
 final readonly class BrowserSessionController
 {
-    private const string CHALLENGE = 'starter.browser_2fa';
-    private const string TOTP_SETUP = 'starter.totp_setup';
+    public const string CHALLENGE = 'starter.browser_2fa';
+    public const string TOTP_SETUP = 'starter.totp_setup';
     private const string EMAIL_NOTICE = 'If the account is eligible, a verification code will be sent.';
 
     public function __construct(
@@ -45,6 +45,7 @@ final readonly class BrowserSessionController
         private ?TotpEnrollment $totp = null,
         private ?RateLimiterInterface $limiter = null,
         private ?ChallengeReplayStoreInterface $replay = null,
+        private ?\App\Service\BrowserPasskeys $passkeys = null,
     ) {}
 
     #[Route('GET', '/sign-in', name: 'browser.sign-in')]
@@ -449,6 +450,7 @@ final readonly class BrowserSessionController
     {
         $page = $this->inertia->render('Auth/BrowserSession', [
             'screen' => $screen, 'csrf' => $session->token(), 'error' => $error, 'notice' => $notice,
+            'passkeysEnabled' => $this->passkeys?->enabled() ?? false,
         ] + $extra)->toResponse($request->withHeader('X-Inertia', 'true'));
         if (!$request->hasHeader('X-Inertia')) {
             $nonce = $request->getAttribute('csp_nonce');

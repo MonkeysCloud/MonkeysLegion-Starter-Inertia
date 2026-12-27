@@ -21,13 +21,15 @@ final readonly class BrowserSessions
         return hash('sha256', $session->id);
     }
 
-    public function open(SessionInterface $session, User $user, string $agent): bool
+    /** @param (\Closure(PDO, array): bool)|null $check */
+    public function open(SessionInterface $session, User $user, string $agent, ?\Closure $check = null): bool
     {
         $label = trim((string) preg_replace('/[^\x20-\x7e]/', ' ', substr($agent, 0, 200)));
-        return AccountTransaction::run($this->connection->pdo(), function (PDO $db) use ($session, $user, $label): bool {
+        return AccountTransaction::run($this->connection->pdo(), function (PDO $db) use ($session, $user, $label, $check): bool {
             $account = AccountTransaction::lockUser($db, $user->id);
             if ($account === null || $account['email_verified_at'] === null
-                || (int) $account['token_version'] !== $user->getTokenVersion()) {
+                || (int) $account['token_version'] !== $user->getTokenVersion()
+                || ($check !== null && !$check($db, $account))) {
                 return false;
             }
             $now = time();
