@@ -37,3 +37,8 @@ if [[ "$status" != 404 ]]; then
     echo "Expected disabled passkey route to return HTTP 404, got $status." >&2
     exit 1
 fi
+
+# Opt in after building Inertia assets and installing Chromium.
+if [[ -n "${ML_PLAYWRIGHT_PROJECT:-}" ]]; then
+    php tests/Browser/testing-smoke.php "http://$address" "$ML_PLAYWRIGHT_PROJECT"
+fi
