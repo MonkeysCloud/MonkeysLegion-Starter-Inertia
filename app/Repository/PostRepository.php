@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace App\Repository;
@@ -44,6 +45,7 @@ class PostRepository extends EntityRepository
     public function search(string $term): array
     {
         // Use query() for LIKE, then batch-load via findByIds() (2 queries, not N+1)
+        /** @var list<int|string> $ids Post primary keys; PDO may return integers as strings. */
         $ids = array_column(
             $this->query()
                 ->where('status', '=', 'published')

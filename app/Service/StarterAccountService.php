@@ -20,7 +20,8 @@ final readonly class StarterAccountService
         private ConnectionInterface $connection,
         private PasswordHasher $hasher,
         private Config $config,
-    ) {}
+    ) {
+    }
 
     /** Returns a credential for private delivery, or null if the account no longer exists. */
     public function issue(AccountAction $action, int $userId): ?string
@@ -30,7 +31,11 @@ final readonly class StarterAccountService
             if ($account === null || ($action === AccountAction::VerifyEmail && $account['email_verified_at'] !== null)) {
                 return null;
             }
-            $subject = self::binding($userId, (string) $account['email'], (int) $account['token_version']);
+            $email = $account['email'];
+            if (!is_string($email)) {
+                throw new \UnexpectedValueException('Unexpected account email type.');
+            }
+            $subject = self::binding($userId, $email, self::tokenVersion($account['token_version']));
             return (new AccountActions($db))->issue($action, $subject);
         });
     }
@@ -63,7 +68,7 @@ final readonly class StarterAccountService
                 || ($action === AccountAction::VerifyEmail && $account['email_verified_at'] !== null)) {
                 return null;
             }
-            $subject = self::binding((int) $id, $email, (int) $account['token_version']);
+            $subject = self::binding((int) $id, $email, self::tokenVersion($account['token_version']));
             $actions = new AccountActions($db);
             if ($signer === null) {
                 return $actions->issue($action, $subject);
@@ -158,14 +163,28 @@ final readonly class StarterAccountService
     {
         $stmt = $db->prepare('SELECT email, token_version, email_verified_at FROM users WHERE id = ?');
         $stmt->execute([$id]);
+        /** @var array<string, mixed>|false $row PDO::FETCH_ASSOC returns an associative row or false. */
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($row === false) {
             return null;
         }
+        $email = $row['email'];
+        $verifiedAt = $row['email_verified_at'];
+        if (!is_string($email) || ($verifiedAt !== null && !is_string($verifiedAt))) {
+            throw new \UnexpectedValueException('Unexpected account row types.');
+        }
         return [
-            'email' => (string) $row['email'],
-            'token_version' => (int) $row['token_version'],
-            'email_verified_at' => $row['email_verified_at'] === null ? null : (string) $row['email_verified_at'],
+            'email' => $email,
+            'token_version' => self::tokenVersion($row['token_version']),
+            'email_verified_at' => $verifiedAt,
         ];
+    }
+
+    private static function tokenVersion(mixed $value): int
+    {
+        if (!is_int($value) && !is_string($value)) {
+            throw new \UnexpectedValueException('Unexpected account token version type.');
+        }
+        return (int) $value;
     }
 }

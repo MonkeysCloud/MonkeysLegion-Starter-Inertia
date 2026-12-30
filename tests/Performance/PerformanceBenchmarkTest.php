@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Tests\Performance;
@@ -223,7 +224,7 @@ final class PerformanceBenchmarkTest extends TestCase
         $start = hrtime(true);
 
         for ($i = 0; $i < 50_000; $i++) {
-            new CreateUserRequest(
+            $dto = new CreateUserRequest(
                 email: "user{$i}@test.com",
                 name: "User {$i}",
                 password: 'password123',
@@ -237,6 +238,7 @@ final class PerformanceBenchmarkTest extends TestCase
             $durationMs,
             "DTO construction took {$durationMs}ms for 50,000 instances",
         );
+        self::assertSame('user49999@test.com', $dto->email);
     }
 
     // ── Resource Serialization ─────────────────────────────────
@@ -284,12 +286,14 @@ final class PerformanceBenchmarkTest extends TestCase
     {
         $start = hrtime(true);
 
+        $verified = [];
         for ($i = 0; $i < 5; $i++) {
             $hash = password_hash("password{$i}", PASSWORD_DEFAULT);
-            password_verify("password{$i}", $hash);
+            $verified[] = password_verify("password{$i}", $hash);
         }
 
         $durationMs = (hrtime(true) - $start) / 1e6;
+        self::assertSame(array_fill(0, 5, true), $verified);
 
         // 5 hash+verify cycles should complete under 4 seconds
         $this->assertLessThan(

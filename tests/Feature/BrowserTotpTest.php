@@ -25,7 +25,6 @@ use MonkeysLegion\Encryption\Key\Key;
 use MonkeysLegion\Framework\Auth\DatabaseUserProvider;
 use MonkeysLegion\Inertia\Inertia;
 use MonkeysLegion\Mlc\Config;
-
 use MonkeysLegion\Template\Compiler;
 use MonkeysLegion\Template\Loader;
 use MonkeysLegion\Template\Parser;
@@ -36,6 +35,8 @@ use PHPUnit\Framework\TestCase;
 
 final class BrowserTotpTest extends TestCase
 {
+    use AssertsFixtureResponses;
+
     public function testEnrollmentRecoveryReplayAndDisable(): void
     {
         $root = dirname(__DIR__, 2);
@@ -58,8 +59,15 @@ final class BrowserTotpTest extends TestCase
         $limiter = new InMemoryRateLimiter();
         $users = new DatabaseUserProvider($connection, passwordColumn: 'password_hash');
         $guard = new SessionGuard($session = new InMemorySession(), $users);
-        $auth = new AuthService($users, $hasher, new JwtService(bin2hex(random_bytes(32))),
-            rateLimiter: $limiter, twoFactor: $totp, challengeReplayStore: $replay, totpReplayStore: $replay);
+        $auth = new AuthService(
+            $users,
+            $hasher,
+            new JwtService(bin2hex(random_bytes(32))),
+            rateLimiter: $limiter,
+            twoFactor: $totp,
+            challengeReplayStore: $replay,
+            totpReplayStore: $replay
+        );
         $parser = new Parser();
         $tmp = sys_get_temp_dir() . '/ml-inertia-totp-' . bin2hex(random_bytes(8));
         self::assertTrue(mkdir($tmp, 0700));
@@ -72,9 +80,17 @@ final class BrowserTotpTest extends TestCase
         try {
             $renderer = new Renderer($parser, new Compiler($parser), new Loader($root . '/resources/views', $tmp), false, $tmp);
             $devices = new BrowserSessions($connection, new Config([]));
-            $controller = new BrowserSessionController($auth, new BrowserIdentity(new AuthManager('session')->register('session', $guard), $devices),
-                $renderer, new Inertia(), new ViteManifest($root . '/public/build/manifest.json'), $devices,
-                totp: new TotpEnrollment($connection, $hasher, $totp, $encrypter), limiter: $limiter, replay: $replay);
+            $controller = new BrowserSessionController(
+                $auth,
+                new BrowserIdentity(new AuthManager('session')->register('session', $guard), $devices),
+                $renderer,
+                new Inertia(),
+                new ViteManifest($root . '/public/build/manifest.json'),
+                $devices,
+                totp: new TotpEnrollment($connection, $hasher, $totp, $encrypter),
+                limiter: $limiter,
+                replay: $replay
+            );
             $request = new ServerRequest()->withAttribute('session', $session)->withHeader('X-Inertia', 'true');
             $credentials = $request->withMethod('POST')->withParsedBody(['email' => $email, 'password' => $password]);
             self::assertSame('/sign-in', $controller->beginTotp($credentials->withCookieParams([
@@ -87,9 +103,10 @@ final class BrowserTotpTest extends TestCase
             self::assertSame('private, no-store', $setup->getHeaderLine('Cache-Control'));
             self::assertFalse($setup->hasHeader('X-Inertia'));
             self::assertSame(1, preg_match('/<code>([A-Z2-7]+)<\/code>/', (string) $setup->getBody(), $match));
-            $secret = $match[1];
-            self::assertStringNotContainsString($secret, (string) $db->query('SELECT secret_ciphertext FROM auth_totp_enrollments')->fetchColumn());
-            self::assertNull($db->query('SELECT two_factor_secret FROM users')->fetchColumn());
+            $secret = $match[1] ?? null;
+            self::assertIsString($secret);
+            self::assertStringNotContainsString($secret, (string) self::queryFixture($db, 'SELECT secret_ciphertext FROM auth_totp_enrollments')->fetchColumn());
+            self::assertNull(self::queryFixture($db, 'SELECT two_factor_secret FROM users')->fetchColumn());
             $oldSession = new InMemorySession();
             $oldGuard = new SessionGuard($oldSession, $users);
             $oldGuard->loginUsingId(1);
@@ -103,14 +120,14 @@ final class BrowserTotpTest extends TestCase
             self::assertSame(422, $controller->confirmTotp($confirm->withParsedBody(['code' => 'not-a-code']))->getStatusCode());
             $db->exec('UPDATE auth_totp_enrollments SET expires_at = 0');
             self::assertSame(422, $controller->confirmTotp($confirm)->getStatusCode());
-            self::assertNull($db->query('SELECT two_factor_secret FROM users')->fetchColumn());
+            self::assertNull(self::queryFixture($db, 'SELECT two_factor_secret FROM users')->fetchColumn());
             $db->exec('UPDATE auth_totp_enrollments SET expires_at = ' . (time() + 600));
             $success = $controller->confirmTotp($confirm);
             self::assertSame(200, $success->getStatusCode());
-            self::assertNull($db->query('SELECT remember_token FROM users')->fetchColumn());
-            self::assertStringStartsWith('enc:v1:', (string) $db->query('SELECT two_factor_secret FROM users')->fetchColumn());
+            self::assertNull(self::queryFixture($db, 'SELECT remember_token FROM users')->fetchColumn());
+            self::assertStringStartsWith('enc:v1:', (string) self::queryFixture($db, 'SELECT two_factor_secret FROM users')->fetchColumn());
             self::assertSame(8, preg_match_all('/<code>([A-F0-9]{32})<\/code>/', (string) $success->getBody(), $matches));
-            self::assertContains(hash('sha256', $matches[1][0]), $db->query('SELECT digest FROM auth_totp_recovery_codes')->fetchAll(PDO::FETCH_COLUMN));
+            self::assertContains(hash('sha256', $matches[1][0]), self::queryFixture($db, 'SELECT digest FROM auth_totp_recovery_codes')->fetchAll(PDO::FETCH_COLUMN));
             $oldGuard->reset();
             self::assertNull($oldGuard->authenticate($request));
             self::assertSame('/sign-in', $controller->confirmTotp($confirm)->getHeaderLine('Location'));
@@ -119,7 +136,7 @@ final class BrowserTotpTest extends TestCase
             $backup = $confirm->withParsedBody(['code' => strtolower($matches[1][0])]);
             self::assertSame('/sign-in/two-factor', $controller->login($credentials)->getHeaderLine('Location'));
             self::assertSame('/account', $controller->verify($backup)->getHeaderLine('Location'));
-            self::assertEquals(7, $db->query('SELECT COUNT(*) FROM auth_totp_recovery_codes')->fetchColumn());
+            self::assertEquals(7, self::queryFixture($db, 'SELECT COUNT(*) FROM auth_totp_recovery_codes')->fetchColumn());
             $controller->logout($request);
             self::assertSame('/sign-in/two-factor', $controller->login($credentials)->getHeaderLine('Location'));
             self::assertSame(401, $controller->verify($backup)->getStatusCode());
@@ -127,7 +144,7 @@ final class BrowserTotpTest extends TestCase
             $manage = $credentials->withParsedBody(['password' => $password, 'code' => $generate->invoke($totp, $secret, $step)]);
             $replacement = $controller->regenerateRecoveryCodes($manage);
             self::assertSame(200, $replacement->getStatusCode());
-            self::assertEquals(8, $db->query('SELECT COUNT(*) FROM auth_totp_recovery_codes')->fetchColumn());
+            self::assertEquals(8, self::queryFixture($db, 'SELECT COUNT(*) FROM auth_totp_recovery_codes')->fetchColumn());
             self::assertSame(8, preg_match_all('/<code>([A-F0-9]{32})<\/code>/', (string) $replacement->getBody(), $new));
             self::assertSame([], array_intersect($matches[1], $new[1]));
             self::assertSame('/sign-in/two-factor', $controller->login($credentials)->getHeaderLine('Location'));
@@ -136,8 +153,8 @@ final class BrowserTotpTest extends TestCase
             self::assertSame('/sign-in', $controller->disableTotp($manage->withParsedBody([
                 'password' => $password, 'code' => $generate->invoke($totp, $secret, $step + 1),
             ]))->getHeaderLine('Location'));
-            self::assertNull($db->query('SELECT two_factor_secret FROM users')->fetchColumn());
-            self::assertEquals(0, $db->query('SELECT COUNT(*) FROM auth_totp_recovery_codes')->fetchColumn());
+            self::assertNull(self::queryFixture($db, 'SELECT two_factor_secret FROM users')->fetchColumn());
+            self::assertEquals(0, self::queryFixture($db, 'SELECT COUNT(*) FROM auth_totp_recovery_codes')->fetchColumn());
             self::assertSame('/account', $controller->login($credentials)->getHeaderLine('Location'));
         } finally {
             if ($previous === null) {
@@ -145,10 +162,7 @@ final class BrowserTotpTest extends TestCase
             } else {
                 Container::setInstance($previous);
             }
-            foreach (new \FilesystemIterator($tmp) as $file) {
-                unlink($file->getPathname());
-            }
-            rmdir($tmp);
+            self::removeFixtureDirectory($tmp);
         }
     }
 }

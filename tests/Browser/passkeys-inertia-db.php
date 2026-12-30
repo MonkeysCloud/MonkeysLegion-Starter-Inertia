@@ -59,7 +59,11 @@ $apply = static function (string $file) use ($db, $repo): void {
     if ($sql === false) {
         throw new RuntimeException('Missing fixture migration: ' . $file);
     }
-    foreach (explode(';', preg_replace('/^--.*$/m', '', $sql)) as $statement) {
+    $sql = preg_replace('/^--.*$/m', '', $sql);
+    if ($sql === null) {
+        throw new RuntimeException('Could not strip comments from fixture migration: ' . $file);
+    }
+    foreach (explode(';', $sql) as $statement) {
         if (trim($statement) !== '') {
             $db->exec($statement);
         }

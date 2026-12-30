@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Tests\Unit\Controller;
@@ -14,6 +15,7 @@ use PHPUnit\Framework\Attributes\Test;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Log\LoggerInterface;
+use Tests\Unit\Support\ResponseArray;
 
 #[CoversClass(UserController::class)]
 final class UserControllerTest extends TestCase
@@ -49,6 +51,7 @@ final class UserControllerTest extends TestCase
         return new UserController($service, $repo);
     }
 
+    /** @param array<string, string> $queryParams */
     private function mockRequest(array $queryParams = []): ServerRequestInterface
     {
         $request = $this->createMock(ServerRequestInterface::class);
@@ -68,8 +71,8 @@ final class UserControllerTest extends TestCase
         $response = $controller->index($this->mockRequest());
 
         $this->assertSame(200, $response->getStatusCode());
-        $body = json_decode((string) $response->getBody(), true);
-        $this->assertCount(2, $body['data']);
+        $body = ResponseArray::decode($response);
+        $this->assertCount(2, ResponseArray::child($body, 'data'));
     }
 
     #[Test]
@@ -84,8 +87,8 @@ final class UserControllerTest extends TestCase
         $response = $controller->show($this->mockRequest(), '42');
 
         $this->assertSame(200, $response->getStatusCode());
-        $body = json_decode((string) $response->getBody(), true);
-        $this->assertSame(42, $body['data']['id']);
+        $body = ResponseArray::decode($response);
+        $this->assertSame(42, ResponseArray::child($body, 'data')['id']);
     }
 
     #[Test]
@@ -113,8 +116,8 @@ final class UserControllerTest extends TestCase
         $response = $controller->create($dto);
 
         $this->assertSame(201, $response->getStatusCode());
-        $body = json_decode((string) $response->getBody(), true);
-        $this->assertSame(99, $body['data']['id']);
+        $body = ResponseArray::decode($response);
+        $this->assertSame(99, ResponseArray::child($body, 'data')['id']);
     }
 
     #[Test]

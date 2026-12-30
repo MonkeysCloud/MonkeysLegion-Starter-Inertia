@@ -1,10 +1,11 @@
 <?php
+
 declare(strict_types=1);
 
 /**
  * MonKeysLegion Framework — Pest PHP Bootstrap
  *
- * Load this file in your phpunit.xml as a bootstrap to enable Pest support.
+ * Pest loads tests/Pest.php automatically when run through vendor/bin/pest.
  *
  * Usage in tests/Pest.php:
  *   <?php
@@ -36,28 +37,43 @@ declare(strict_types=1);
  */
 
 // This file is a documentation bootstrap. It only loads if Pest is installed.
-if (!class_exists(\Pest\Pest::class)) {
+if (!function_exists('test') || !class_exists(\Pest\TestSuite::class)) {
     return;
 }
 
-// Register global helper functions for Pest tests
+// The Pest tap proxy forwards calls to the protected FakesServices methods.
 if (!function_exists('fakeQueue')) {
     function fakeQueue(): \MonkeysLegion\Testing\Fakes\QueueFake
     {
-        return test()->fakeQueue();
+        $test = test();
+        $fake = $test instanceof \Pest\Support\HigherOrderTapProxy ? $test->__call('fakeQueue', []) : null;
+        if (!$fake instanceof \MonkeysLegion\Testing\Fakes\QueueFake) {
+            throw new \LogicException('fakeQueue() requires an active Pest test using FakesServices.');
+        }
+        return $fake;
     }
 }
 
 if (!function_exists('fakeMail')) {
     function fakeMail(): \MonkeysLegion\Testing\Fakes\MailFake
     {
-        return test()->fakeMail();
+        $test = test();
+        $fake = $test instanceof \Pest\Support\HigherOrderTapProxy ? $test->__call('fakeMail', []) : null;
+        if (!$fake instanceof \MonkeysLegion\Testing\Fakes\MailFake) {
+            throw new \LogicException('fakeMail() requires an active Pest test using FakesServices.');
+        }
+        return $fake;
     }
 }
 
 if (!function_exists('fakeEvents')) {
     function fakeEvents(): \MonkeysLegion\Testing\Fakes\EventFake
     {
-        return test()->fakeEvents();
+        $test = test();
+        $fake = $test instanceof \Pest\Support\HigherOrderTapProxy ? $test->__call('fakeEvents', []) : null;
+        if (!$fake instanceof \MonkeysLegion\Testing\Fakes\EventFake) {
+            throw new \LogicException('fakeEvents() requires an active Pest test using FakesServices.');
+        }
+        return $fake;
     }
 }

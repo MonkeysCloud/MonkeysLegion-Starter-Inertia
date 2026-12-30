@@ -45,6 +45,8 @@ use Psr\Log\NullLogger;
 
 final class BrowserAccountDeletionTest extends TestCase
 {
+    use AssertsFixtureResponses;
+
     private const string PASSWORD = 'Fixture-password1!';
     private const string ORIGIN = 'https://example.test';
     private const string REMEMBER = '1|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -119,10 +121,7 @@ final class BrowserAccountDeletionTest extends TestCase
     protected function tearDown(): void
     {
         $this->session->save();
-        foreach (new \FilesystemIterator($this->dir) as $file) {
-            unlink($file->getPathname());
-        }
-        rmdir($this->dir);
+        self::removeFixtureDirectory($this->dir);
     }
 
     public function testBrowserRequiresVerifiedTrackedSessionCsrfAndExplicitConfirmation(): void
@@ -174,7 +173,7 @@ final class BrowserAccountDeletionTest extends TestCase
         $credentials = ['password' => self::PASSWORD, 'confirm' => 'delete'];
         self::assertSame(422, $this->submit($credentials)->getStatusCode());
         self::assertSame(422, $this->submit($credentials + ['code' => str_repeat('A', 32)])->getStatusCode());
-        self::assertSame(1, $this->db->query('SELECT COUNT(*) FROM auth_totp_recovery_codes WHERE user_id = 1')->fetchColumn());
+        self::assertSame(1, self::queryFixture($this->db, 'SELECT COUNT(*) FROM auth_totp_recovery_codes WHERE user_id = 1')->fetchColumn());
         $step = intdiv(time(), 30);
         $generate = new \ReflectionMethod(TotpProvider::class, 'generateCode');
         $previous = $generate->invoke($this->totp, $secret, $step);
@@ -237,7 +236,7 @@ final class BrowserAccountDeletionTest extends TestCase
     {
         $actual = [];
         foreach (['users', 'auth_account_actions', 'auth_totp_enrollments', 'auth_totp_recovery_codes', 'auth_browser_sessions', 'api_keys'] as $table) {
-            $actual[] = $this->db->query('SELECT COUNT(*) FROM ' . $table)->fetchColumn();
+            $actual[] = self::queryFixture($this->db, 'SELECT COUNT(*) FROM ' . $table)->fetchColumn();
         }
         self::assertSame($counts, $actual);
     }

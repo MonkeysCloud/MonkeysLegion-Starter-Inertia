@@ -31,6 +31,7 @@ final class DurablePasskeyVerifierFactoryTest extends TestCase
     {
         $container = Application::create(basePath: dirname(__DIR__, 2))->boot();
         $factory = $container->get(DurablePasskeyVerifierFactory::class);
+        self::assertInstanceOf(DurablePasskeyVerifierFactory::class, $factory);
         $this->expectExceptionMessage('Passkeys are disabled.');
         $factory->forSession($this->session('fixture'));
     }

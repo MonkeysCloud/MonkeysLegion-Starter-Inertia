@@ -29,10 +29,16 @@ final class AccountTransaction
             }
             return $result;
         } catch (\Throwable $error) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
+            self::rollbackIfActive($db);
             throw $error;
+        }
+    }
+
+    public static function rollbackIfActive(PDO $db): void
+    {
+        // A failed operation can leave the transaction active or end it, depending on the driver.
+        if ($db->inTransaction()) {
+            $db->rollBack();
         }
     }
 
@@ -42,6 +48,7 @@ final class AccountTransaction
         // SQLite serializes writers and rejects writes from an invalidated read snapshot.
         $stmt = $db->prepare('SELECT * FROM users WHERE id = ?' . self::rowLock($db));
         $stmt->execute([$id]);
+        /** @var array<string, mixed>|false $row PDO::FETCH_ASSOC returns an associative row or false. */
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         $stmt->closeCursor();
         return $row === false ? null : $row;

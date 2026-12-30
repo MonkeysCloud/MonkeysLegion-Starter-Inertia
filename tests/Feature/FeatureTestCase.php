@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Tests\Feature;
@@ -21,6 +22,8 @@ use Tests\Support\HttpTestApplication;
  */
 abstract class FeatureTestCase extends TestCase
 {
+    use AssertsFixtureResponses;
+
     protected Container $container;
     private RequestHandlerInterface $http;
 
@@ -137,7 +140,7 @@ abstract class FeatureTestCase extends TestCase
         ResponseInterface $response,
         string $key,
     ): void {
-        $body = json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        $body = self::jsonBody($response);
 
         $this->assertArrayHasKey($key, $body);
     }

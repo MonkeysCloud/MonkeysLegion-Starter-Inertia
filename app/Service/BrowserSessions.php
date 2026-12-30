@@ -21,14 +21,15 @@ final readonly class BrowserSessions
         return hash('sha256', $session->id);
     }
 
-    /** @param (\Closure(PDO, array): bool)|null $check */
+    /** @param (\Closure(PDO, array<string, mixed>): bool)|null $check */
     public function open(SessionInterface $session, User $user, string $agent, ?\Closure $check = null): bool
     {
         $label = trim((string) preg_replace('/[^\x20-\x7e]/', ' ', substr($agent, 0, 200)));
         return AccountTransaction::run($this->connection->pdo(), function (PDO $db) use ($session, $user, $label, $check): bool {
             $account = AccountTransaction::lockUser($db, $user->id);
+            $version = $account['token_version'] ?? null;
             if ($account === null || $account['email_verified_at'] === null
-                || (int) $account['token_version'] !== $user->getTokenVersion()
+                || (!is_int($version) && !is_string($version)) || (int) $version !== $user->getTokenVersion()
                 || ($check !== null && !$check($db, $account))) {
                 return false;
             }
@@ -65,8 +66,18 @@ final readonly class BrowserSessions
             . ' ORDER BY last_seen_at DESC, id');
         $stmt->execute([$user->id, $user->getTokenVersion(), time()]);
         $devices = [];
-        while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-            $devices[] = ['id' => $row['id'], 'label' => $row['user_agent'], 'lastSeenAt' => (int) $row['last_seen_at'],
+        while (true) {
+            /** @var array<string, mixed>|false $row PDO::FETCH_ASSOC returns an associative row or false. */
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row === false) {
+                break;
+            }
+            $seen = $row['last_seen_at'];
+            if (!is_string($row['id']) || !is_string($row['user_agent']) || !is_string($row['session_digest'])
+                || (!is_int($seen) && !is_string($seen))) {
+                throw new \UnexpectedValueException('Unexpected browser session row types.');
+            }
+            $devices[] = ['id' => $row['id'], 'label' => $row['user_agent'], 'lastSeenAt' => (int) $seen,
                 'current' => hash_equals($digest, $row['session_digest'])];
         }
         return $devices;

@@ -49,14 +49,19 @@ final readonly class BrowserSessionController
         private ?ChallengeReplayStoreInterface $replay = null,
         private ?\App\Service\BrowserPasskeys $passkeys = null,
         private ?ValidationPreviewDemo $previewDemo = null,
-    ) {}
+    ) {
+    }
 
     #[Route('GET', '/sign-in', name: 'browser.sign-in')]
     public function form(ServerRequestInterface $request): ResponseInterface
     {
         $session = $this->session($request);
-        return $session === null ? self::unavailable() : $this->view($request, $session, 'sign-in',
-            notice: $session->pull('starter.email_verified') === true ? 'Email verified. You can now sign in.' : '');
+        return $session === null ? self::unavailable() : $this->view(
+            $request,
+            $session,
+            'sign-in',
+            notice: $session->pull('starter.email_verified') === true ? 'Email verified. You can now sign in.' : ''
+        );
     }
 
     #[Route('POST', '/sign-in', name: 'browser.sign-in.submit')]
@@ -78,8 +83,11 @@ final readonly class BrowserSessionController
         }
         $ip = $request->getAttribute('client_ip', $request->getServerParams()['REMOTE_ADDR'] ?? null);
         try {
-            $result = $this->auth->login(strtolower(trim($email)), $password,
-                is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP) ? $ip : null);
+            $result = $this->auth->login(
+                strtolower(trim($email)),
+                $password,
+                is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP) ? $ip : null
+            );
         } catch (AuthException) {
             return $this->view($request, $session, 'sign-in', 'Sign-in was not accepted.', 401);
         }
@@ -132,8 +140,12 @@ final readonly class BrowserSessionController
         if (!$user->isVerified) {
             return self::redirect('/verify-email');
         }
-        return $this->view($request, $session, 'account',
-            extra: $this->accountProps($session, $user));
+        return $this->view(
+            $request,
+            $session,
+            'account',
+            extra: $this->accountProps($session, $user)
+        );
     }
 
     #[Route(
@@ -267,8 +279,14 @@ final readonly class BrowserSessionController
 
     private function accountError(ServerRequestInterface $request, SessionInterface $session, User $user, string $error, int $status): ResponseInterface
     {
-        return $this->view($request, $session, 'account', $error, $status,
-            extra: $this->accountProps($session, $user));
+        return $this->view(
+            $request,
+            $session,
+            'account',
+            $error,
+            $status,
+            extra: $this->accountProps($session, $user)
+        );
     }
 
     /** @param list<string> $codes */
@@ -333,8 +351,12 @@ final readonly class BrowserSessionController
 
         $ip = $request->getAttribute('client_ip', $request->getServerParams()['REMOTE_ADDR'] ?? null);
         try {
-            $this->auth->register($email, $password, ['name' => $name],
-                is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP) ? $ip : null);
+            $this->auth->register(
+                $email,
+                $password,
+                ['name' => $name],
+                is_string($ip) && filter_var($ip, FILTER_VALIDATE_IP) ? $ip : null
+            );
         } catch (UserAlreadyExistsException) {
             // Do not replace the account or send mail on a duplicate signup.
             return $this->verificationRequested($session);
@@ -352,8 +374,12 @@ final readonly class BrowserSessionController
     public function verificationForm(ServerRequestInterface $request): ResponseInterface
     {
         $session = $this->session($request);
-        return $session === null ? self::unavailable() : $this->view($request, $session, 'verify-email',
-            notice: $session->pull('starter.email_notice') === true ? self::EMAIL_NOTICE : '');
+        return $session === null ? self::unavailable() : $this->view(
+            $request,
+            $session,
+            'verify-email',
+            notice: $session->pull('starter.email_notice') === true ? self::EMAIL_NOTICE : ''
+        );
     }
 
     #[Route('POST', '/verify-email/request', name: 'browser.verify-email.request')]
@@ -424,9 +450,13 @@ final readonly class BrowserSessionController
         }
         $screen = $reset ? 'reset-password' : 'forgot-password';
         if ($request->getMethod() === 'GET') {
-            return $this->view($request, $session, $screen,
+            return $this->view(
+                $request,
+                $session,
+                $screen,
                 notice: !$reset && $session->pull('starter.reset_link_requested') === true
-                    ? 'If the account is eligible, a reset link will be sent.' : '');
+                    ? 'If the account is eligible, a reset link will be sent.' : ''
+            );
         }
         // Inertia receives the same generic result and rate limits as the API.
         $status = $reset ? $this->actions?->confirmPassword($request)->getStatusCode()

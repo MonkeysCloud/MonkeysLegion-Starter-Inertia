@@ -39,7 +39,7 @@ final readonly class BrowserIdentity
         return $user;
     }
 
-    /** @param (\Closure(\PDO, array): bool)|null $check */
+    /** @param (\Closure(\PDO, array<string, mixed>): bool)|null $check */
     public function login(ServerRequestInterface $request, SessionInterface $session, User $user, ?\Closure $check = null): bool
     {
         if (!$session->isStarted || !$user->isVerified) {

@@ -1,24 +1,30 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Tests\Performance\Benchmarks;
 
-use MonkeysLegion\Query\Hydrator\EntityHydrator;
-use MonkeysLegion\Entity\EntityManager;
+use MonkeysLegion\Entity\Attributes\Field;
+use MonkeysLegion\Query\Repository\EntityHydrator;
 
 /**
  * Benchmark entity hydration performance.
+ *
+ * @phpstan-type BenchRow array{id: int, name: string, email: string, active: int}
  */
 final class QueryBench
 {
     private EntityHydrator $hydrator;
+    /** @var list<BenchRow> */
     private array $rows1;
+    /** @var list<BenchRow> */
     private array $rows10;
+    /** @var list<BenchRow> */
     private array $rows100;
 
     public function __construct()
     {
-        $this->hydrator = new EntityHydrator(new EntityManager());
+        $this->hydrator = new EntityHydrator();
 
         $this->rows1 = $this->makeRows(1);
         $this->rows10 = $this->makeRows(10);
@@ -32,7 +38,7 @@ final class QueryBench
      */
     public function benchHydrate1(): void
     {
-        $this->hydrator->hydrateAll(BenchUser::class, $this->rows1);
+        $this->hydrateRows($this->rows1);
     }
 
     /**
@@ -42,7 +48,7 @@ final class QueryBench
      */
     public function benchHydrate10(): void
     {
-        $this->hydrator->hydrateAll(BenchUser::class, $this->rows10);
+        $this->hydrateRows($this->rows10);
     }
 
     /**
@@ -52,9 +58,18 @@ final class QueryBench
      */
     public function benchHydrate100(): void
     {
-        $this->hydrator->hydrateAll(BenchUser::class, $this->rows100);
+        $this->hydrateRows($this->rows100);
     }
 
+    /** @param list<BenchRow> $rows */
+    private function hydrateRows(array $rows): void
+    {
+        foreach ($rows as $row) {
+            $this->hydrator->hydrate(BenchUser::class, $row);
+        }
+    }
+
+    /** @return list<BenchRow> */
     private function makeRows(int $count): array
     {
         $rows = [];
@@ -74,8 +89,12 @@ final class QueryBench
 
 final class BenchUser
 {
+    #[Field(type: 'int')]
     public int $id;
+    #[Field(type: 'string')]
     public string $name;
+    #[Field(type: 'string')]
     public string $email;
+    #[Field(type: 'boolean')]
     public bool $active;
 }

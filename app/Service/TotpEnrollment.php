@@ -18,7 +18,8 @@ final readonly class TotpEnrollment
         private PasswordHasher $passwords,
         private TotpProvider $totp,
         private Encrypter $encrypter,
-    ) {}
+    ) {
+    }
 
     /** @return array{setup_token: string, provisioning_uri: string}|null */
     public function begin(int $id, int $version, #[\SensitiveParameter] string $password): ?array
@@ -28,9 +29,12 @@ final readonly class TotpEnrollment
         }
         return AccountTransaction::run($this->connection->pdo(), function (PDO $db) use ($id, $version, $password): ?array {
             $account = AccountTransaction::lockUser($db, $id);
-            if ($account === null || (int) $account['token_version'] !== $version
-                || $account['two_factor_secret'] !== null
-                || !$this->passwords->verify($password, (string) $account['password_hash'])
+            $storedVersion = $account['token_version'] ?? null;
+            $hash = $account['password_hash'] ?? null;
+            $email = $account['email'] ?? null;
+            if ($account === null || (!is_int($storedVersion) && !is_string($storedVersion))
+                || (int) $storedVersion !== $version || $account['two_factor_secret'] !== null
+                || !is_string($email) || !is_string($hash) || !$this->passwords->verify($password, $hash)
             ) {
                 return null;
             }
@@ -43,7 +47,7 @@ final readonly class TotpEnrollment
                 ]);
             return [
                 'setup_token' => $token,
-                'provisioning_uri' => $this->totp->getProvisioningUri($secret, (string) $account['email'], 'MonkeysLegion'),
+                'provisioning_uri' => $this->totp->getProvisioningUri($secret, $email, 'MonkeysLegion'),
             ];
         });
     }
@@ -98,9 +102,7 @@ final readonly class TotpEnrollment
             }
             return $codes;
         } catch (\Throwable $error) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
+            AccountTransaction::rollbackIfActive($db);
             throw $error;
         }
     }
@@ -123,10 +125,12 @@ final readonly class TotpEnrollment
         }
         $lookup = $db->prepare('SELECT password_hash, two_factor_secret FROM users WHERE id = ? AND token_version = ?');
         $lookup->execute([$id, $version]);
+        /** @var array<string, mixed>|false $account PDO::FETCH_ASSOC returns an associative row or false. */
         $account = $lookup->fetch(PDO::FETCH_ASSOC);
         $lookup->closeCursor();
+        $hash = $account['password_hash'] ?? null;
         if ($account === false || !is_string($account['two_factor_secret'])
-            || !$this->passwords->verify($password, (string) $account['password_hash'])) {
+            || !is_string($hash) || !$this->passwords->verify($password, $hash)) {
             return null;
         }
         $stored = $account['two_factor_secret'];
@@ -141,7 +145,7 @@ final readonly class TotpEnrollment
         try {
             $update = $db->prepare('UPDATE users SET two_factor_secret = ?, remember_token = NULL, token_version = token_version + 1'
                 . ' WHERE id = ? AND token_version = ? AND two_factor_secret = ? AND password_hash = ?');
-            $update->execute([$disable ? null : $stored, $id, $version, $stored, $account['password_hash']]);
+            $update->execute([$disable ? null : $stored, $id, $version, $stored, $hash]);
             if ($update->rowCount() !== 1) {
                 $db->rollBack();
                 return null;
@@ -153,9 +157,7 @@ final readonly class TotpEnrollment
             }
             return $codes;
         } catch (\Throwable $error) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
-            }
+            AccountTransaction::rollbackIfActive($db);
             throw $error;
         }
     }

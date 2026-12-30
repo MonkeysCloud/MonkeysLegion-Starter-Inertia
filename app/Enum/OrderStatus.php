@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace App\Enum;
@@ -45,13 +46,13 @@ enum OrderStatus: string
     }
 
     /**
-     * @return list<self>
+     * @return array<int, self> Active cases keyed by their original index.
      */
     public static function active(): array
     {
         return array_filter(
             self::cases(),
-            fn(self $s) => !$s->isFinal(),
+            fn (self $s) => !$s->isFinal(),
         );
     }
 }
