@@ -17,7 +17,7 @@ cd my-app
 
 Composer creates `.env` from `.env.example` if needed and generates separate random values for missing or blank `APP_KEY` and `JWT_SECRET`. Existing non-empty values are kept. If you installed with `--no-scripts` or copied an older `.env`, run `php bin/bootstrap-env.php` before starting the server.
 
-For deployed environments, manage both secrets separately in your deployment configuration. Never commit `.env`.
+For deployed environments, manage both secrets separately in your deployment configuration. New `.env` files are private to the installer. If PHP-FPM runs as another user, follow the [deployment guide’s permission handoff](docs/guides/deployment.md#php-fpm-env-file-permissions) before serving requests. Never commit `.env`.
 
 ### Run locally without Docker
 
