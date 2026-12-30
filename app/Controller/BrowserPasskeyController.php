@@ -30,7 +30,8 @@ final readonly class BrowserPasskeyController
         private UserRepository $users,
         private RateLimiterInterface $limiter,
         private Renderer $renderer,
-    ) {}
+    ) {
+    }
 
     #[Route('GET', '/account/passkeys', name: 'browser.passkeys')]
     #[Route('GET', '/sign-in/passkey', name: 'browser.passkeys.sign-in')]
@@ -120,19 +121,20 @@ final readonly class BrowserPasskeyController
                         return self::reply([], 422);
                     }
                     $this->passkeys->purgeExpired();
-                    $options = $verifier->generateRegistrationOptions(new UserEntity($handle, $user->email, $user->name), userVerification: $uv)->toArray();
+                    $registrationOptions = $verifier->generateRegistrationOptions(new UserEntity($handle, $user->email, $user->name), userVerification: $uv);
+                    $options = $registrationOptions->toArray();
                     // The verifier stores the raw handle; its browser DTO needs a Base64 representation.
-                    $options['user']['id'] = base64_encode($handle);
+                    $options['user'] = ['id' => base64_encode($handle)] + $registrationOptions->user->toArray();
                     $session->set(self::ENROLL, [$user->id, $user->getTokenVersion(), $handle, time() + 120, $options['challenge']]);
                     return self::reply($options);
                 }
                 $pending = $session->pull(self::ENROLL);
                 $handle = $this->passkeys->handle($user);
-                if (!self::pending($pending, $user->id, $user->getTokenVersion(), $handle)) {
+                if ($handle === null || ($challenge = self::pendingChallenge($pending, $user->id, $user->getTokenVersion(), $handle)) === null) {
                     return self::reply([], 422);
                 }
                 $registration = self::fields($body, ['id' => 1400, 'clientDataJSON' => 4096, 'attestationObject' => 50000]);
-                if (!$this->matchesChallenge($registration, $pending[4])) {
+                if (!$this->matchesChallenge($registration['clientDataJSON'], $challenge)) {
                     return self::reply([], 422);
                 }
                 $credential = $verifier->verifyRegistration($handle, $registration, $uv);
@@ -153,8 +155,7 @@ final readonly class BrowserPasskeyController
                     return self::reply([], 429);
                 }
                 $user = $this->users->findByEmail($email);
-                $handle = $this->passkeys->eligible($user) ? $this->passkeys->handle($user) : null;
-                if ($handle !== null) {
+                if ($this->passkeys->eligible($user) && ($handle = $this->passkeys->handle($user)) !== null) {
                     $verifier = $this->factory->forSession($session);
                     if ($verifier->getCredentials($handle) !== []) {
                         $this->passkeys->purgeExpired();
@@ -170,13 +171,13 @@ final readonly class BrowserPasskeyController
             $pending = $session->pull(self::SIGN_IN);
             $email = is_array($pending) ? ($pending[5] ?? null) : null;
             $user = is_string($email) ? $this->users->findByEmail($email) : null;
-            $handle = $this->passkeys->eligible($user) ? $this->passkeys->handle($user) : null;
-            if ($handle === null || !self::pending($pending, $user->id, $user->getTokenVersion(), $handle)) {
+            if (!$this->passkeys->eligible($user) || ($handle = $this->passkeys->handle($user)) === null
+                || ($challenge = self::pendingChallenge($pending, $user->id, $user->getTokenVersion(), $handle)) === null) {
                 return self::reply([], 401);
             }
             $verifier = $this->factory->forSession($session);
             $assertion = self::fields($body, ['id' => 1400, 'clientDataJSON' => 4096, 'authenticatorData' => 4096, 'signature' => 2048], ['userHandle' => 100]);
-            if (!$this->matchesChallenge($assertion, $pending[4])) {
+            if (!$this->matchesChallenge($assertion['clientDataJSON'], $challenge)) {
                 return self::reply([], 401);
             }
             $credential = $verifier->verifyAuthentication($assertion, $handle, $uv);
@@ -193,20 +194,33 @@ final readonly class BrowserPasskeyController
         }
     }
 
-    private static function pending(mixed $pending, int $id, int $version, ?string $handle): bool
+    private static function pendingChallenge(mixed $pending, int $id, int $version, string $handle): ?string
     {
-        return $handle !== null && is_array($pending) && $pending[0] === $id && $pending[1] === $version
-            && $pending[2] === $handle && $pending[3] > time() && is_string($pending[4] ?? null);
+        if (!is_array($pending) || ($pending[0] ?? null) !== $id || ($pending[1] ?? null) !== $version
+            || ($pending[2] ?? null) !== $handle || !(($pending[3] ?? null) > time())) {
+            return null;
+        }
+        $challenge = $pending[4] ?? null;
+        return is_string($challenge) ? $challenge : null;
     }
 
-    private function matchesChallenge(array $data, string $expected): bool
+    private function matchesChallenge(string $clientData, string $expected): bool
     {
-        $client = json_decode(base64_decode(strtr($data['clientDataJSON'], '-_', '+/'), true) ?: '', true, 16, JSON_THROW_ON_ERROR);
-        $challenge = is_array($client) ? ($client['challenge'] ?? null) : null;
+        $client = json_decode(base64_decode(strtr($clientData, '-_', '+/'), true) ?: '', true, 16, JSON_THROW_ON_ERROR);
+        if (!is_array($client)) {
+            return false;
+        }
+        $challenge = $client['challenge'] ?? null;
         return is_string($challenge) && ($client['origin'] ?? null) === $this->factory->origin()
             && hash_equals(rtrim(strtr($expected, '+/', '-_'), '='), $challenge);
     }
 
+    /**
+     * @param array<array-key, mixed> $body
+     * @param array<string, int> $required
+     * @param array<string, int> $optional
+     * @return array<string, string>
+     */
     private static function fields(array $body, array $required, array $optional = []): array
     {
         $values = [];
@@ -234,6 +248,7 @@ final readonly class BrowserPasskeyController
         return $session instanceof SessionInterface && $session->isStarted ? $session : null;
     }
 
+    /** @param array<string, mixed> $data */
     private static function reply(array $data, int $status = 200): Response
     {
         return self::privateResponse(Response::json($data, $status));

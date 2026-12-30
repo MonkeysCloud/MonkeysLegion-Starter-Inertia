@@ -71,8 +71,11 @@ final class ValidationPreviewDemoTest extends FeatureTestCase
         foreach ([true, false] as $preview) {
             $response = $this->write($cookies, $csrf, $invalid, preview: $preview);
             $this->assertStatus($response, 422);
-            self::assertSame('quantity', json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)
-                ['errors'][0]['field']);
+            $errors = self::jsonBody($response)['errors'] ?? null;
+            self::assertIsArray($errors);
+            $error = $errors[0] ?? null;
+            self::assertIsArray($error);
+            self::assertSame('quantity', $error['field']);
         }
         $response = $this->write($cookies, $csrf, $valid, preview: true);
         $this->assertStatus($response, 204);
@@ -104,8 +107,9 @@ final class ValidationPreviewDemoTest extends FeatureTestCase
     {
         $response = $this->get(self::ORIGIN . '/sign-in', ['X-Inertia' => 'true']);
         $this->assertStatus($response, 200);
-        return [$this->cookies($response), json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)
-            ['props']['csrf']];
+        $csrf = self::inertiaProps($response)['csrf'] ?? null;
+        self::assertIsString($csrf);
+        return [$this->cookies($response), $csrf];
     }
 
     /** @return array<string, string> */
@@ -124,7 +128,11 @@ final class ValidationPreviewDemoTest extends FeatureTestCase
         $response = $this->dispatch($this->createRequest('GET', self::ORIGIN . '/account', ['X-Inertia' => 'true'])
             ->withCookieParams($cookies));
         $this->assertStatus($response, 200);
-        return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)['props'];
+        $props = self::inertiaProps($response);
+        $csrf = $props['csrf'] ?? null;
+        self::assertIsString($csrf);
+        self::assertArrayHasKey('validationPreviewDemo', $props);
+        return ['csrf' => $csrf, 'validationPreviewDemo' => $props['validationPreviewDemo']];
     }
 
     /**

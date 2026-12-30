@@ -34,6 +34,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final class BrowserSessionTest extends TestCase
 {
+    use AssertsFixtureResponses;
+
     public function testSignInAndLogoutRotateSessionCsrfState(): void
     {
         if (!defined(JwtService::class . '::TYPE_ACCESS') || !class_exists(SessionCsrfMiddleware::class)) {
@@ -69,12 +71,14 @@ final class BrowserSessionTest extends TestCase
             self::assertSame('/sign-in', $controller->account($request)->getHeaderLine('Location'));
             $page = $controller->form($request->withHeader('X-Inertia', 'true'));
             self::assertSame('true', $page->getHeaderLine('X-Inertia'));
-            self::assertSame($csrf, json_decode((string) $page->getBody(), true, flags: JSON_THROW_ON_ERROR)['props']['csrf']);
+            self::assertSame($csrf, self::inertiaProps($page)['csrf']);
 
             $submit = $request->withMethod('POST')->withParsedBody(['email' => $user->email, 'password' => 'fixture-password']);
             $middleware = new SessionCsrfMiddleware(sessionToken: static fn (): string => $session->token());
             $endpoint = new readonly class ($controller) implements RequestHandlerInterface {
-                public function __construct(private BrowserSessionController $controller) {}
+                public function __construct(private BrowserSessionController $controller)
+                {
+                }
                 public function handle(ServerRequestInterface $request): ResponseInterface
                 {
                     return $this->controller->login($request);
@@ -85,7 +89,7 @@ final class BrowserSessionTest extends TestCase
             self::assertSame('/verify-email', $response->getHeaderLine('Location'));
             self::assertSame('/sign-in', $controller->account($request)->getHeaderLine('Location'));
             $user->markEmailVerified();
-            self::assertSame(0, $db->query('SELECT COUNT(*) FROM auth_browser_sessions')->fetchColumn());
+            self::assertSame(0, self::queryFixture($db, 'SELECT COUNT(*) FROM auth_browser_sessions')->fetchColumn());
             $response = $middleware->process($submit->withHeader('X-CSRF-Token', $csrf), $endpoint);
             self::assertSame(303, $response->getStatusCode());
             self::assertSame('/account', $response->getHeaderLine('Location'));
@@ -97,10 +101,14 @@ final class BrowserSessionTest extends TestCase
             self::assertSame('private, no-store', $account->getHeaderLine('Cache-Control'));
             self::assertStringNotContainsString($session->id, (string) $account->getBody());
             self::assertStringNotContainsString(BrowserSessions::digest($session), (string) $account->getBody());
-            $props = json_decode((string) $account->getBody(), true, flags: JSON_THROW_ON_ERROR)['props'];
-            self::assertCount(1, $props['devices']);
-            self::assertTrue($props['devices'][0]['current']);
-            $currentDevice = $props['devices'][0]['id'];
+            $deviceProps = self::inertiaProps($account)['devices'] ?? null;
+            self::assertIsArray($deviceProps);
+            self::assertCount(1, $deviceProps);
+            $device = $deviceProps[0] ?? null;
+            self::assertIsArray($device);
+            self::assertTrue($device['current']);
+            $currentDevice = $device['id'] ?? null;
+            self::assertIsString($currentDevice);
 
             $otherSession = new \MonkeysLegion\Auth\Storage\InMemorySession();
             $otherGuard = new SessionGuard($otherSession, $users);
@@ -111,6 +119,7 @@ final class BrowserSessionTest extends TestCase
             $active = $devices->active($session, $user);
             self::assertCount(2, $active);
             $otherDevice = current(array_filter($active, static fn (array $device): bool => !$device['current']));
+            self::assertNotFalse($otherDevice);
             self::assertSame('Other browser fixture', $otherDevice['label']);
 
             $foreignUser = clone $user;
@@ -123,7 +132,9 @@ final class BrowserSessionTest extends TestCase
 
             $revoke = $inertiaRequest->withMethod('POST');
             $revokeEndpoint = new readonly class ($controller) implements RequestHandlerInterface {
-                public function __construct(private BrowserSessionController $controller) {}
+                public function __construct(private BrowserSessionController $controller)
+                {
+                }
                 public function handle(ServerRequestInterface $request): ResponseInterface
                 {
                     return $this->controller->revokeSession($request);
@@ -155,10 +166,7 @@ final class BrowserSessionTest extends TestCase
             self::assertSame('/sign-in', $controller->account($request)->getHeaderLine('Location'));
             $session->save();
         } finally {
-            foreach (new \FilesystemIterator($dir) as $file) {
-                unlink($file->getPathname());
-            }
-            rmdir($dir);
+            self::removeFixtureDirectory($dir);
         }
     }
 }

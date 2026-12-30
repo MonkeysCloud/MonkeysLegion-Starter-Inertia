@@ -16,14 +16,19 @@ final readonly class BrowserPasskeys
         private ConnectionInterface $connection,
         private Config $config,
         private PasswordHasher $passwords,
-    ) {}
+    ) {
+    }
 
     public function enabled(): bool
     {
         return $this->config->getBool('passkeys.enabled', false) === true;
     }
 
-    /** First release: passkeys are an alternate primary factor only for accounts without TOTP. */
+    /**
+     * First release: passkeys are an alternate primary factor only for accounts without TOTP.
+     *
+     * @phpstan-assert-if-true =User $user
+     */
     public function eligible(?User $user): bool
     {
         return $user !== null && $user->isVerified && !$user->hasTwoFactorEnabled();
@@ -76,7 +81,11 @@ final readonly class BrowserPasskeys
         });
     }
 
-    /** Recheck the factor under the same account lock used when opening the new session. */
+    /**
+     * Recheck the factor under the same account lock used when opening the new session.
+     *
+     * @return \Closure(PDO, array<string, mixed>): bool
+     */
     public function loginCheck(User $user, string $credential, string $handle): \Closure
     {
         return function (PDO $db, array $row) use ($user, $credential, $handle): bool {
@@ -98,10 +107,12 @@ final readonly class BrowserPasskeys
             ->execute([...$this->scope(), time()]);
     }
 
+    /** @param array<string, mixed>|null $row */
     private static function current(?array $row, User $user): bool
     {
+        $version = $row['token_version'] ?? null;
         return $row !== null && $row['email_verified_at'] !== null && $row['two_factor_secret'] === null
-            && (int) $row['token_version'] === $user->getTokenVersion();
+            && (is_int($version) || is_string($version)) && (int) $version === $user->getTokenVersion();
     }
 
     private function db(): PDO
@@ -113,6 +124,7 @@ final readonly class BrowserPasskeys
         return $db;
     }
 
+    /** @return array{?string, ?string} */
     private function scope(): array
     {
         return [$this->config->getString('passkeys.tenant_id'), $this->config->getString('passkeys.rp_id')];

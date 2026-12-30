@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Tests\Unit\Job;
@@ -32,7 +33,7 @@ final class SendWelcomeEmailJobTest extends TestCase
         $logger->expects($this->once())
             ->method('info')
             ->with('Welcome email sent', $this->callback(
-                fn(array $ctx) => $ctx['user_id'] === 10 && $ctx['email'] === 'welcome@test.com'
+                fn (array $ctx) => $ctx['user_id'] === 10 && $ctx['email'] === 'welcome@test.com'
             ));
 
         $job = new SendWelcomeEmailJob(10);
@@ -57,10 +58,9 @@ final class SendWelcomeEmailJobTest extends TestCase
     #[Test]
     public function failedMethodDoesNotThrow(): void
     {
+        $this->expectNotToPerformAssertions();
         $job = new SendWelcomeEmailJob(1);
         $job->failed(new \RuntimeException('test'));
-
-        $this->assertTrue(true); // No exception thrown
     }
 
     #[Test]
@@ -68,7 +68,7 @@ final class SendWelcomeEmailJobTest extends TestCase
     {
         $ref = new \ReflectionClass(SendWelcomeEmailJob::class);
         $interfaces = array_map(
-            fn(\ReflectionClass $i) => $i->getName(),
+            fn (\ReflectionClass $i) => $i->getName(),
             $ref->getInterfaces(),
         );
 

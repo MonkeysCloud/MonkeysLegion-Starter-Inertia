@@ -26,7 +26,7 @@ final class StarterAccountServiceTest extends TestCase
         self::assertIsString($old);
         $db->exec("UPDATE users SET email = 'changed@example.test', token_version = 2 WHERE id = 1");
         self::assertFalse($service->verifyEmail($old));
-        self::assertNull($db->query('SELECT email_verified_at FROM users')->fetchColumn());
+        self::assertNull(self::fetchColumn($db, 'SELECT email_verified_at FROM users'));
         $current = $service->issue(AccountAction::VerifyEmail, 1);
         self::assertIsString($current);
         self::assertTrue($service->verifyEmail($current));
@@ -43,9 +43,11 @@ final class StarterAccountServiceTest extends TestCase
         $password = 'Fixture-' . bin2hex(random_bytes(12)) . '!';
         self::assertTrue($service->resetPassword($one, $password));
         self::assertFalse($service->resetPassword($two, 'Ignored-' . bin2hex(random_bytes(12)) . '!'));
-        self::assertTrue(password_verify($password, (string) $db->query('SELECT password_hash FROM users')->fetchColumn()));
-        self::assertSame(2, (int) $db->query('SELECT token_version FROM users')->fetchColumn());
-        self::assertNull($db->query('SELECT remember_token FROM users')->fetchColumn());
+        $hash = self::fetchColumn($db, 'SELECT password_hash FROM users');
+        self::assertIsString($hash);
+        self::assertTrue(password_verify($password, $hash));
+        self::assertSame(2, self::fetchColumn($db, 'SELECT token_version FROM users'));
+        self::assertNull(self::fetchColumn($db, 'SELECT remember_token FROM users'));
     }
 
     public function testSignedResetDoesNotDowngradeAndConsumesOnlyOnce(): void
@@ -68,14 +70,16 @@ final class StarterAccountServiceTest extends TestCase
         self::assertNotNull($signer);
         self::assertFalse($service->resetPassword($signer->sign($raw, time() - 1), $password));
         self::assertFalse($service->verifyEmail($signed));
-        self::assertSame(2, (int) $db->query('SELECT COUNT(*) FROM auth_account_actions')->fetchColumn());
+        self::assertSame(2, self::fetchColumn($db, 'SELECT COUNT(*) FROM auth_account_actions'));
 
         self::assertTrue($service->resetPassword($signed, $password));
         self::assertFalse($service->resetPassword($signed, 'Other-test-password!'));
         self::assertFalse($service->resetPassword($sibling, 'Other-test-password!'));
-        self::assertTrue(password_verify($password, (string) $db->query('SELECT password_hash FROM users')->fetchColumn()));
-        self::assertSame(2, (int) $db->query('SELECT token_version FROM users')->fetchColumn());
-        self::assertNull($db->query('SELECT remember_token FROM users')->fetchColumn());
+        $hash = self::fetchColumn($db, 'SELECT password_hash FROM users');
+        self::assertIsString($hash);
+        self::assertTrue(password_verify($password, $hash));
+        self::assertSame(2, self::fetchColumn($db, 'SELECT token_version FROM users'));
+        self::assertNull(self::fetchColumn($db, 'SELECT remember_token FROM users'));
     }
 
     public function testDatabaseExpiryStillAppliesToSignedCredential(): void
@@ -85,15 +89,12 @@ final class StarterAccountServiceTest extends TestCase
         self::assertIsString($signed);
         $db->exec('UPDATE auth_account_actions SET expires_at = 1');
         self::assertFalse($service->resetPassword($signed, 'Test-only-password!'));
-        self::assertSame(1, (int) $db->query('SELECT token_version FROM users')->fetchColumn());
+        self::assertSame(1, self::fetchColumn($db, 'SELECT token_version FROM users'));
     }
 
     public function testResetInvalidatesExistingSessionAndRememberCookieAtTheGuard(): void
     {
         [$db, $service] = $this->fixture();
-        if (!method_exists(SessionGuard::class, 'reset')) {
-            self::markTestSkipped('Requires the local resettable SessionGuard.');
-        }
         $connection = $this->createStub(ConnectionInterface::class);
         $connection->method('pdo')->willReturn($db);
         $users = new DatabaseUserProvider($connection);
@@ -114,6 +115,16 @@ final class StarterAccountServiceTest extends TestCase
         $guard->reset();
         self::assertNull($guard->authenticate(new ServerRequest()->withCookieParams(['_ml_remember' => $remember])));
         self::assertFalse($session->has('_ml_auth_id'));
+    }
+
+    private static function fetchColumn(PDO $db, string $sql): mixed
+    {
+        $statement = $db->query($sql);
+        self::assertNotFalse($statement);
+        $value = $statement->fetchColumn();
+        self::assertNotFalse($value, 'Expected a row for: ' . $sql);
+
+        return $value;
     }
 
     /** @return array{PDO, StarterAccountService} */

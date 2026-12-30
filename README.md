@@ -69,4 +69,8 @@ For optional source rewrites, install [MonkeysLegion Rector 1.x](https://packagi
 
 ## Tests and documentation
 
-Run `composer test` with PDO SQLite enabled for SQLite tests. See the [local guides](docs/index.md), [versioned docs and `llms.txt`](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/llms.txt) and [security reporting policy](SECURITY.md). This project is [MIT licensed](LICENSE).
+After building the frontend, run `composer check` with PDO SQLite enabled. It runs PHP CS Fixer (`@PSR12`), PHPStan at level 9, and PHPUnit. Run `composer cs-fix` to apply formatting. CI audits and checks the lowest and highest compatible Composer dependency sets on PHP 8.4 and 8.5, alongside the existing runtime and browser checks.
+
+The browser checks run on loopback, including checks that use production settings. This starter has not been tested in production. Hosted HTTPS verification and end-to-end testing with a production mail transport are deferred. Before deployment, verify your HTTPS URL and secure cookies, and test account email delivery with your own queue worker and mail provider.
+
+See the [local guides](docs/index.md), [versioned docs and `llms.txt`](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/llms.txt) and [security reporting policy](SECURITY.md). This project is [MIT licensed](LICENSE).

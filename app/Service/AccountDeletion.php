@@ -41,9 +41,11 @@ final readonly class AccountDeletion
                 $id = $user->id;
                 $version = $user->getTokenVersion();
                 $account = AccountTransaction::lockUser($db, $id);
-                if ($account === null || (int) $account['token_version'] !== $version
-                    || $account['email_verified_at'] === null
-                    || !$this->passwords->verify($password, (string) $account['password_hash'])
+                $storedVersion = $account['token_version'] ?? null;
+                $hash = $account['password_hash'] ?? null;
+                if ($account === null || (!is_int($storedVersion) && !is_string($storedVersion))
+                    || (int) $storedVersion !== $version || $account['email_verified_at'] === null
+                    || !is_string($hash) || !$this->passwords->verify($password, $hash)
                 ) {
                     return false;
                 }
@@ -60,7 +62,7 @@ final readonly class AccountDeletion
                 }
 
                 $secret = $account['two_factor_secret'];
-                if ($secret !== null && !$this->verifyTotp($id, (string) $secret, $code)) {
+                if ($secret !== null && (!is_string($secret) || !$this->verifyTotp($id, $secret, $code))) {
                     return false;
                 }
 

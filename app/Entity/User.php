@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace App\Entity;
@@ -12,11 +13,13 @@ use MonkeysLegion\Entity\Attributes\Index;
 use MonkeysLegion\Entity\Attributes\ManyToMany;
 use MonkeysLegion\Entity\Attributes\JoinTable;
 use MonkeysLegion\Entity\Attributes\Timestamps;
-
 use MonkeysLegion\Auth\Contract\AuthenticatableInterface;
 use MonkeysLegion\Auth\Contract\HasRolesInterface;
 use MonkeysLegion\Auth\Contract\HasPermissionsInterface;
 use MonkeysLegion\Auth\Contract\TwoFactorAuthenticatable;
+use MonkeysLegion\Database\Contracts\ConnectionInterface;
+use MonkeysLegion\DI\Container;
+use MonkeysLegion\Encryption\Encrypter;
 
 /**
  * User entity representing a registered user.
@@ -77,6 +80,7 @@ class User implements
     #[Hidden]
     public ?string $two_factor_secret = null;
 
+    /** @var list<string>|null */
     #[Field(type: 'json', nullable: true)]
     #[Hidden]
     public ?array $two_factor_recovery_codes = null;
@@ -177,8 +181,10 @@ class User implements
     {
         $secret = $this->two_factor_secret;
         if ($secret !== null && str_starts_with($secret, 'enc:v1:')) {
-            return \MonkeysLegion\DI\Container::instance()
-                ->get(\MonkeysLegion\Encryption\Encrypter::class)->decryptString(substr($secret, 7));
+            /** @var Encrypter $encrypter */
+            $encrypter = Container::instance()->get(Encrypter::class);
+
+            return $encrypter->decryptString(substr($secret, 7));
         }
         return $secret;
     }
@@ -190,7 +196,10 @@ class User implements
     {
         $stmt = $this->recoveryConnection()->prepare('SELECT digest FROM auth_totp_recovery_codes WHERE user_id = ?');
         $stmt->execute([$this->id]);
-        return $this->recoverySnapshot = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+        /** @var list<string> $digests Rows from the NOT NULL CHAR(64) digest column. */
+        $digests = $stmt->fetchAll(\PDO::FETCH_COLUMN);
+
+        return $this->recoverySnapshot = $digests;
     }
 
     public function setRecoveryCodes(array $codes): void
@@ -211,7 +220,10 @@ class User implements
 
     private function recoveryConnection(): \PDO
     {
-        return \MonkeysLegion\DI\Container::instance()->get(\MonkeysLegion\Database\Contracts\ConnectionInterface::class)->pdo();
+        /** @var ConnectionInterface $connection */
+        $connection = Container::instance()->get(ConnectionInterface::class);
+
+        return $connection->pdo();
     }
 
     // ── HasRolesInterface ──────────────────────────────────────

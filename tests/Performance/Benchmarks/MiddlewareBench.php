@@ -1,10 +1,11 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Tests\Performance\Benchmarks;
 
-use MonkeysLegion\Http\Middleware\MiddlewareDispatcher;
-use MonkeysLegion\Http\Message\Request;
+use MonkeysLegion\Http\Factory\HttpFactory;
+use MonkeysLegion\Http\MiddlewareDispatcher;
 use MonkeysLegion\Http\Message\Response;
 use MonkeysLegion\Http\Message\Stream;
 use Psr\Http\Message\ResponseInterface;
@@ -73,7 +74,7 @@ final class MiddlewareBench
 
     private function makeRequest(): ServerRequestInterface
     {
-        return new Request('GET', 'http://localhost:8080/test', []);
+        return new HttpFactory()->createServerRequest('GET', 'http://localhost:8080/test');
     }
 }
 

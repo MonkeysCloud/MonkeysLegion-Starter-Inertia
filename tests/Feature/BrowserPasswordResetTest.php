@@ -40,6 +40,8 @@ use Psr\Http\Server\RequestHandlerInterface;
 
 final class BrowserPasswordResetTest extends TestCase
 {
+    use AssertsFixtureResponses;
+
     public function testFormsProtectBothPostsAndUseThePrivateDeliveryAndSingleUseResetFlow(): void
     {
         if (!class_exists(AccountAction::class) || !class_exists(SessionCsrfMiddleware::class)
@@ -78,13 +80,20 @@ final class BrowserPasswordResetTest extends TestCase
             $renderer = new Renderer($parser, new Compiler($parser), new Loader(dirname(__DIR__, 2) . '/resources/views', $dir), false, $dir);
             $auth = new AuthService($this->createStub(UserProviderInterface::class), new PasswordHasher(), new JwtService(bin2hex(random_bytes(32))));
             $devices = new BrowserSessions($connection, $config);
-            $controller = new BrowserSessionController($auth, new BrowserIdentity(new AuthManager('session'), $devices), $renderer, new Inertia(),
-                new ViteManifest($dir . '/manifest.json'), $devices, $actions);
+            $controller = new BrowserSessionController(
+                $auth,
+                new BrowserIdentity(new AuthManager('session'), $devices),
+                $renderer,
+                new Inertia(),
+                new ViteManifest($dir . '/manifest.json'),
+                $devices,
+                $actions
+            );
             $middleware = new SessionCsrfMiddleware(sessionToken: static fn (): string => $session->token(), origin: 'https://example.test');
             $request = new ServerRequest()->withAttribute('session', $session)->withHeader('Host', 'untrusted.example.test')->withHeader('X-Inertia', 'true');
             $forgotForm = $controller->forgotPassword($request);
             self::assertSame('private, no-store', $forgotForm->getHeaderLine('Cache-Control'));
-            $forgotProps = json_decode((string) $forgotForm->getBody(), true, flags: JSON_THROW_ON_ERROR)['props'];
+            $forgotProps = self::inertiaProps($forgotForm);
             self::assertSame('forgot-password', $forgotProps['screen']);
             self::assertSame($csrf, $forgotProps['csrf']);
 
@@ -102,55 +111,55 @@ final class BrowserPasswordResetTest extends TestCase
             self::assertStringContainsString('If the account is eligible, a reset link will be sent.', $notices[0]);
             $landing = $controller->resetPassword($request);
             $resetHtml = (string) $landing->getBody();
-            $resetProps = json_decode($resetHtml, true, flags: JSON_THROW_ON_ERROR)['props'];
+            $resetProps = self::inertiaProps($landing);
             self::assertSame('reset-password', $resetProps['screen']);
             self::assertSame($csrf, $resetProps['csrf']);
             self::assertArrayNotHasKey('token', $resetProps);
             self::assertSame('private, no-store', $landing->getHeaderLine('Cache-Control'));
-            self::assertSame(0, (int) $db->query('SELECT COUNT(*) FROM auth_account_actions')->fetchColumn());
+            self::assertSame(0, (int) self::queryFixture($db, 'SELECT COUNT(*) FROM auth_account_actions')->fetchColumn());
 
             $token = null;
             $mail = $this->createMock(TransportInterface::class);
             $mail->expects(self::once())->method('send')->willReturnCallback(static function (Message $message) use (&$token): void {
                 self::assertSame('member@example.test', $message->getTo());
                 self::assertSame(1, preg_match('~href="https://example\.test/reset-password#token=(v1\.[0-9]+\.[a-f0-9]{64}\.[a-f0-9]{64})"~', $message->getContent(), $match));
-                $token = $match[1];
+                $token = $match[1] ?? null;
+                self::assertIsString($token);
             });
             foreach ($jobs as $job) {
                 $job->deliver($accounts, $mail, $config);
             }
             self::assertIsString($token);
             self::assertStringNotContainsString($token, $resetHtml);
-            self::assertSame(1, (int) $db->query('SELECT COUNT(*) FROM auth_account_actions')->fetchColumn());
+            self::assertSame(1, (int) self::queryFixture($db, 'SELECT COUNT(*) FROM auth_account_actions')->fetchColumn());
             $reset = self::handler($controller->resetPassword(...));
             $password = 'New-fixture-password!';
             $body = ['token' => $token, 'password' => $password];
             self::assertSame(419, $middleware->process($post->withParsedBody($body), $reset)->getStatusCode());
             $wrongOrigin = $post->withHeader('Origin', 'https://untrusted.example.test');
             self::assertSame(419, $middleware->process($wrongOrigin->withParsedBody($body + ['_csrf' => $csrf]), $reset)->getStatusCode());
-            self::assertSame('original-hash', $db->query('SELECT password_hash FROM users')->fetchColumn());
+            self::assertSame('original-hash', self::queryFixture($db, 'SELECT password_hash FROM users')->fetchColumn());
 
             $response = $middleware->process($post->withParsedBody($body + ['_csrf' => $csrf]), $reset);
             self::assertSame(303, $response->getStatusCode());
             self::assertSame('/sign-in', $response->getHeaderLine('Location'));
             self::assertNotSame($csrf, $session->token());
-            self::assertTrue(password_verify($password, (string) $db->query('SELECT password_hash FROM users')->fetchColumn()));
+            self::assertTrue(password_verify($password, (string) self::queryFixture($db, 'SELECT password_hash FROM users')->fetchColumn()));
             $replay = $middleware->process($post->withParsedBody($body + ['_csrf' => $session->token()]), $reset);
             self::assertSame(422, $replay->getStatusCode());
             self::assertStringNotContainsString($token, (string) $replay->getBody());
             self::assertStringNotContainsString($password, (string) $replay->getBody());
         } finally {
-            foreach (new \FilesystemIterator($dir) as $file) {
-                unlink($file->getPathname());
-            }
-            rmdir($dir);
+            self::removeFixtureDirectory($dir);
         }
     }
 
     private static function handler(\Closure $action): RequestHandlerInterface
     {
         return new readonly class ($action) implements RequestHandlerInterface {
-            public function __construct(private \Closure $action) {}
+            public function __construct(private \Closure $action)
+            {
+            }
 
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
