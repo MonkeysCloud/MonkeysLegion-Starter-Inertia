@@ -1,15 +1,16 @@
 # MonkeysLegion Inertia Starter
 
+[![Packagist](https://img.shields.io/packagist/v/monkeyscloud/monkeyslegion-starter-inertia.svg)](https://packagist.org/packages/monkeyscloud/monkeyslegion-starter-inertia)
+
 A React starter using [Inertia](https://inertiajs.com/) and Vite with PHP routes and controllers. The browser uses session cookies, not bearer tokens. Built on [MonkeysLegion](https://github.com/MonkeysCloud/MonkeysLegion).
 
 ## Quick start
 
-Requires PHP 8.4+, Composer 2, Node.js 22 with npm, and a supported database for persistence. The project requires MonkeysLegion `^2.2` and installs dependencies from Packagist.
+Requires PHP 8.4+, Composer 2, Node.js 22.12+ on the Node 22 line with npm, and a supported database for persistence. The project requires MonkeysLegion `^2.4` and installs dependencies from Packagist.
 
 ```sh
-git clone https://github.com/MonkeysCloud/MonkeysLegion-Starter-Inertia.git
-cd MonkeysLegion-Starter-Inertia
-composer install
+composer create-project monkeyscloud/monkeyslegion-starter-inertia my-app
+cd my-app
 npm ci
 npm run build
 ```
@@ -32,6 +33,14 @@ Browser passkeys are off by default. See the [passkey guide](docs/guides/durable
 
 Browser two-factor setup, recovery-code replacement, and disable are available from `/account`; see the [TOTP setup guide](docs/guides/starter-account-actions.md#browser-two-factor-authentication).
 
+## Upgrade an existing app
+
+Work on a branch, back up persistent data, and keep your app source and configuration. Do not install a new project over an existing app.
+
+With MonkeysLegion CLI 2.10 or newer, run `php vendor/bin/ml upgrade:check --json` for a read-only compatibility checklist. `php vendor/bin/ml about` shows the installed framework and an offline support baseline. See the [2.x upgrade guide](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/2.5.4/guides/upgrading-2x.md) and [support windows](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/2.5.4/guides/support-windows.md).
+
+For optional source rewrites, install [MonkeysLegion Rector 1.x](https://packagist.org/packages/monkeyscloud/monkeyslegion-rector) as a development dependency (`composer require --dev monkeyscloud/monkeyslegion-rector:^1.0`). Use the `rector.php` example in the [2.x set documentation](https://github.com/MonkeysCloud/MonkeysLegion-Rector/tree/1.0.0#try-the-local-candidate) for app-owned PHP, then run `vendor/bin/rector process --dry-run` and review the proposed changes. Run your application tests before deploying.
+
 ## Tests and documentation
 
-Run `composer test` with PDO SQLite enabled for SQLite tests. See the [framework guides](docs/index.md) and [security reporting policy](SECURITY.md). This project is [MIT licensed](LICENSE).
+Run `composer test` with PDO SQLite enabled for SQLite tests. See the [local guides](docs/index.md), [versioned docs and `llms.txt`](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/llms.txt) and [security reporting policy](SECURITY.md). This project is [MIT licensed](LICENSE).
