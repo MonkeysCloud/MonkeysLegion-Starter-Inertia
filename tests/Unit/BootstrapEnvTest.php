@@ -26,6 +26,9 @@ final class BootstrapEnvTest extends TestCase
             self::assertNotFalse(file_put_contents($example, $template));
             if ($existingEnv !== null) {
                 self::assertNotFalse(file_put_contents($env, $existingEnv));
+                if (PHP_OS_FAMILY !== 'Windows') {
+                    self::assertTrue(chmod($env, 0640));
+                }
             }
 
             $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>&1';
@@ -34,6 +37,10 @@ final class BootstrapEnvTest extends TestCase
             $content = file_get_contents($env);
             self::assertIsString($content);
             self::assertMatchesRegularExpression($expectedEnvPattern, $content);
+            if (PHP_OS_FAMILY !== 'Windows') {
+                clearstatcache(true, $env);
+                self::assertSame($existingEnv === null ? 0600 : 0640, fileperms($env) & 0777);
+            }
             if ($existingEnv === null) {
                 self::assertSame(1, preg_match('/^APP_KEY=base64:(.+)$/m', $content, $appKey));
                 self::assertSame(1, preg_match('/^JWT_SECRET=(.+)$/m', $content, $jwtSecret));

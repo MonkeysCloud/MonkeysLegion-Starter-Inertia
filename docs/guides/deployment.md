@@ -33,6 +33,19 @@ QUEUE_DRIVER=redis
 
 **Never commit `.env` to version control.**
 
+### PHP-FPM `.env` file permissions
+
+Composer and `php bin/bootstrap-env.php` create a new `.env` with mode `0600` and preserve the permissions on an existing file. If Composer runs as a deployment user and PHP-FPM workers run as a different user, keep the deployment user as the owner and grant read access to the PHP-FPM pool’s group. Run this from the project root after generating `.env`, before serving requests:
+
+```bash
+# Replace www-data with the user and group configured in your PHP-FPM pool.
+sudo chgrp www-data .env &&
+  sudo chmod 0640 .env &&
+  sudo -u www-data -- test -r "$PWD/.env"
+```
+
+Use a dedicated pool group if other apps share the host. The worker also needs permission to traverse the project directory and its parent directories. Repeat the handoff if your deployment creates a new `.env` rather than updating it in place. Do not make `.env` world-readable.
+
 ### OPcache Preload
 
 Generate an OPcache preload script for faster startup:
