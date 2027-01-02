@@ -8,7 +8,7 @@ A React starter using [Inertia](https://inertiajs.com/) and Vite with PHP routes
 
 ### Create the project
 
-Requires PHP 8.4+ and Composer 2. Start here for either local PHP or Docker.
+Requires PHP 8.4+, Composer 2, and the required PHP extensions (including DOM and SimpleXML). This starter declares Framework `^2.5` in [`composer.json`](composer.json). For an existing project, use the upgrade steps below instead of `create-project`.
 
 ```sh
 composer create-project monkeyscloud/monkeyslegion-starter-inertia my-app
@@ -21,7 +21,7 @@ For deployed environments, manage both secrets separately in your deployment con
 
 ### Run locally without Docker
 
-Configure `.env` for your database if you want to use features that need persistence. Install Node.js 22.12+ (Node 22 line) with npm for the frontend build.
+Configure `.env` for your database if you want to use features that need persistence. Install Node.js 22.12+ (or 20.19+ on the Node 20 line) with npm for the frontend build.
 
 ```sh
 npm ci
@@ -47,6 +47,10 @@ Open [http://localhost:8000](http://localhost:8000). If the app is still startin
 
 For features that use the database, prepare your schema using the [database guide](docs/guides/database.md). The account screens require an existing user.
 
+## Where to start in the code
+
+Start with [`resources/js/Pages/`](resources/js/Pages/) for React pages and [`app/Controller/`](app/Controller/) for PHP routes and page props. Keep browser mutations on session-backed, CSRF-protected routes.
+
 ## What’s included
 
 - Open `http://localhost:8000/sign-in`. The sign-in, two-factor, and account screens use CSRF-protected forms. Sign-in rotates the session and CSRF token; sign-out is a POST to `/sign-out`.
@@ -63,7 +67,7 @@ Browser two-factor setup, recovery-code replacement, and disable are available f
 
 Work on a branch, back up persistent data, and keep your app source and configuration. Do not install a new project over an existing app.
 
-With MonkeysLegion CLI 2.10 or newer, run `php vendor/bin/ml upgrade:check --json` for a read-only compatibility checklist. `php vendor/bin/ml about` shows the installed framework and an offline support baseline. See the [2.x upgrade guide](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/2.5.4/guides/upgrading-2x.md) and [support windows](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/2.5.4/guides/support-windows.md).
+With MonkeysLegion CLI 2.10 or newer, run `php vendor/bin/ml upgrade:check --json` for a read-only compatibility checklist. `php vendor/bin/ml about` shows the installed framework and an offline support baseline. Use the [versioned documentation index](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/llms.txt) to find the 2.x upgrade guide and support windows. The starter and its framework dependency have independent versions.
 
 For optional source rewrites, install [MonkeysLegion Rector 1.x](https://packagist.org/packages/monkeyscloud/monkeyslegion-rector) as a development dependency (`composer require --dev monkeyscloud/monkeyslegion-rector:^1.0`). Use the `rector.php` example in the [2.x set documentation](https://github.com/MonkeysCloud/MonkeysLegion-Rector/tree/1.0.0#try-the-local-candidate) for app-owned PHP, then run `vendor/bin/rector process --dry-run` and review the proposed changes. Run your application tests before deploying.
 
@@ -75,10 +79,10 @@ The browser checks run on loopback, including checks that use production setting
 
 See the [agent instructions](AGENTS.md), [local guides](docs/index.md), [versioned docs and `llms.txt`](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/llms.txt) and [security reporting policy](SECURITY.md). This project is [MIT licensed](LICENSE).
 
-## Optional SQS, CSV, SMS, and push
+## CSV, SQS, SMS, and push
 
 - **SQS:** Install `aws/aws-sdk-php`, set `QUEUE_DEFAULT=sqs`, and configure `queue.stores.sqs` in `config/queue.mlc`. Prefer IAM role credentials. Create one standard SQS queue per application queue and one for failed jobs (by default `ml_queue-default` and `ml_queue-failed`). Set `QUEUE_VISIBILITY_TIMEOUT` higher than the worker timeout. See the [Queue guide](https://github.com/MonkeysCloud/MonkeysLegion-Queue#amazon-sqs).
 - **CSV:** Inject `MonkeysLegion\Serializer\Serializer` and call `toCsv()` or `fromCsv()`. Configure the delimiter, BOM, and formula escaping in `config/serializer.mlc`. Formula escaping is enabled in this template; any apostrophe it adds remains when the CSV is read back.
 - **SMS and push:** Add `"sms"` or `"push"` to `notifications.channels` in `config/notifications.mlc`. Leave credential fields `null` to read your provider’s credentials from the environment. Enable `ext-curl` (with HTTP/2 for APNs) and `ext-openssl` for push, and define `routeNotificationForSms()` or `routeNotificationForPush()` on the recipient. See the [Notifications guide](https://github.com/MonkeysCloud/MonkeysLegion-Notifications).
 
-The default queue and notification channels are unchanged. Never commit provider credentials.
+The queue defaults to the null store and notifications default to mail. Framework 2.5.1 also preserves raw values in explicit notification credential environment references. Never commit provider credentials.
