@@ -73,7 +73,7 @@ After building the frontend, run `composer check` with PDO SQLite enabled. It ru
 
 The browser checks run on loopback, including checks that use production settings. This starter has not been tested in production. Hosted HTTPS verification and end-to-end testing with a production mail transport are deferred. Before deployment, verify your HTTPS URL and secure cookies, and test account email delivery with your own queue worker and mail provider.
 
-See the [local guides](docs/index.md), [versioned docs and `llms.txt`](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/llms.txt) and [security reporting policy](SECURITY.md). This project is [MIT licensed](LICENSE).
+See the [agent instructions](AGENTS.md), [local guides](docs/index.md), [versioned docs and `llms.txt`](https://monkeyscloud.github.io/MonkeysLegion-Skeleton/llms.txt) and [security reporting policy](SECURITY.md). This project is [MIT licensed](LICENSE).
 
 ## Optional SQS, CSV, SMS, and push
 
